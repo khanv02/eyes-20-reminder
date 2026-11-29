@@ -1,20 +1,31 @@
-# BreakBuddy
+<div align="center">
 
-**A small always-on desktop app that counts your active screen time and nudges you to
-look away — the 20-20-20 way.**
+<img src="docs/banner.svg" alt="BreakBuddy — every 20 minutes, look 20 feet away for 20 seconds" width="100%">
 
-Windows 10/11 and macOS 12+ · Tauri 2 · React · Rust
+**A quiet desktop timer that protects your eyes.**
 
-The timer runs in the Rust core, so it keeps counting with every window closed. Only
-OS idle seconds are read — no keylogging, no screenshots, no network calls.
+Windows 10/11 · macOS 12+ · Tauri 2 · Rust · React
 
-Product spec: [BreakBuddy_SPEC.md](./BreakBuddy_SPEC.md).
+[Why 20-20-20](#why-20-20-20) · [Features](#features) · [Install](#install) · [Build](#build-from-source) · [How it works](#how-it-works) · [Settings](#settings) · [Privacy](#data-and-privacy) · [References](#references)
+
+</div>
+
+---
+
+BreakBuddy counts the time you actually spend at the screen — not the time the computer
+is on — and nudges you to look away before your eyes start complaining. It sits in the
+tray, never steals focus, and works with no account, no network, and no telemetry.
+
+The timer lives in the Rust core, so it keeps counting with every window closed.
+
+> **This is a small app on purpose.** It does one thing: remind you to rest your eyes.
+> It is not a medical device and does not diagnose or treat anything.
 
 ---
 
 ## Why 20-20-20
 
-Staring at a screen for hours is not going to ruin your eyes, but it does make them
+Staring at a screen for hours will not ruin your eyes, but it does make them
 uncomfortable. The American Academy of Ophthalmology puts it plainly: digital eye strain
 "affects people of all ages," and the usual signs are blurred vision, aching, dryness and
 tearing. One measurable cause is blink rate — people normally blink about 15 times a
@@ -38,13 +49,14 @@ That is one small, short study against decades of clinical practice — it does 
 the habit is useless, but it does mean you should not treat a timer as treatment. If your
 eyes are consistently red, blurry, watery, light-sensitive or painful, see an eye doctor.
 
-Sources are listed at the end of this file.
+Full citations: [References](#references).
 
 ---
 
 ## Features
 
-**Reminder mode (default)**
+### Reminder mode (default)
+
 - Counts active use; pauses when you are idle for 2 minutes, when the screen locks or
   the machine sleeps; resets after 5+ minutes away (a natural break).
 - After 20 active minutes a 320×192 card appears in a screen corner with a rotating
@@ -52,13 +64,15 @@ Sources are listed at the end of this file.
 - `Done` resets the timer and starts counting again. Optional "remind me in 5 min".
 - Unacknowledged card: soft chime + one gentle shake, repeated at most every 5 minutes.
 
-**Pomodoro mode (optional)**
+### Pomodoro mode (optional)
+
 - Focus → "start break" prompt → break countdown → "back to work" prompt.
 - Progress ring and cycle dots; every Nth focus session gets the long break.
 - The 20-minute reminder keeps running during focus by default, on top of the pomodoro
   cycle; turn it off in Settings → Pomodoro if you only want focus sessions.
 
-**Around the timer**
+### Around the timer
+
 - Tray icon reflects counting / paused / reminding, with tooltip and menu
   (Pause 30 min · 1 hour · until tomorrow · Resume · Settings · Stats · Quit).
 - Autostart at login, work-hours window, defer reminders while a fullscreen app is up.
@@ -66,33 +80,63 @@ Sources are listed at the end of this file.
   consecutive-day streak.
 - English / Vietnamese, light / dark / system theme. Changes apply instantly.
 
-## Requirements
+---
+
+## Install
+
+Grab the installer for your platform from
+[Releases](https://github.com/khanv02/eyes-20-reminder/releases):
+
+| Platform | File | Installs to |
+|---|---|---|
+| Windows 10/11 | `BreakBuddy_0.1.0_x64-setup.exe` (NSIS) | `%LOCALAPPDATA%\BreakBuddy` |
+| Windows 10/11 | `BreakBuddy_0.1.0_x64_en-US.msi` | Program Files |
+| macOS 12+ | `.dmg` | `/Applications` |
+
+The app starts in the tray with no window. Open **Settings** from the tray menu to pick
+your reminder interval, corner, language and theme.
+
+**Autostart.** On by default. It registers a per-user entry under
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (Windows) or a LaunchAgent
+(macOS), pointing at the installed executable. Toggle it off in Settings → General to
+remove the entry. If you ever move or reinstall the app, open it once from the new
+location so the entry is rewritten.
+
+---
+
+## Build from source
+
+### Requirements
 
 | Platform | Needs |
 |---|---|
 | Windows 10/11 | Rust 1.85+, MSVC Build Tools (C++ workload), WebView2 runtime, Node 20+ |
 | macOS 12+ | Rust 1.85+, Xcode command line tools, Node 20+ |
 
-## Quick start
+### Run it
 
 ```bash
 npm install
 npm run tauri dev        # runs the app (tray only, no main window)
 ```
 
-Build installers (`.msi` + NSIS `.exe` on Windows, `.dmg` / `.app` on macOS):
+### Build installers
+
+Produces `.msi` + NSIS `.exe` on Windows, `.dmg` / `.app` on macOS:
 
 ```bash
 npm run tauri build
 # Windows: src-tauri/target/release/bundle/{msi,nsis}/
 ```
 
-Run the test suite:
+### Test
 
 ```bash
 cd src-tauri && cargo test       # engine state machine, settings merge, stats
 npm run build                    # tsc + vite production build
 ```
+
+---
 
 ## How it works
 
@@ -115,7 +159,7 @@ The core ticks once per second using a monotonic `Instant`, never wall-clock tim
 sleep/wake and clock changes cannot corrupt the count. A gap longer than the natural
 break threshold is treated as time away.
 
-**IPC contract**
+### IPC contract
 
 | Direction | Name | Payload |
 |---|---|---|
@@ -127,6 +171,18 @@ break threshold is treated as time away.
 | UI → Rust | `complete_break`, `start_break`, `snooze`, `pause`, `resume_timer` | see spec §6 |
 | UI → Rust | `get_settings`, `update_settings`, `get_stats`, `get_snapshot`, `get_reminder` | |
 | UI → Rust | `open_settings`, `open_stats`, `quit` | |
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl/Cmd+Shift+B` | Done (acknowledge the reminder / return from break) |
+
+The popup is created with `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, so it can be clicked
+but never takes keyboard focus. That is why the global shortcut, not `Enter`, is the
+keyboard path.
+
+---
 
 ## Settings
 
@@ -151,6 +207,8 @@ are merged with defaults, so an older or hand-edited file keeps working.
 | `workHours` | `null` | `{start:"09:00", end:"18:00"}`; reminders only inside |
 | `doNotDisturbFullscreen` | `true` | Defer reminders while a fullscreen app is active |
 
+---
+
 ## Data and privacy
 
 - Settings: JSON file above. Stats: `breakbuddy.db` (SQLite) in the same app data folder.
@@ -158,16 +216,21 @@ are merged with defaults, so an older or hand-edited file keeps working.
 - No keystrokes, screenshots, window titles, network calls or telemetry.
 - Uninstalling leaves those two files behind; delete the folder to reset everything.
 
-## Keyboard shortcuts
+---
 
-| Shortcut | Action |
-|---|---|
-| `Ctrl/Cmd+Shift+B` | Done (acknowledge the reminder / return from break) |
+## Troubleshooting
 
-The popup is created with `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, so it can be clicked
-but never takes keyboard focus. That is why the global shortcut, not `Enter`, is the
-keyboard path.
+- **No popup after 20 minutes** — check the tray tooltip. The timer pauses while you are
+  idle, outside `workHours`, while paused from the tray, or when
+  `doNotDisturbFullscreen` is on and a fullscreen app has focus.
+- **Popup appears on the wrong screen** — it follows the monitor under the mouse cursor
+  at the moment it is shown.
+- **Reset everything** — quit the app and delete `%APPDATA%\com.breakbuddy.app`
+  (Windows) or the equivalent app data folder.
+- **Autostart not working** — toggle `Launch at login` in Settings once; the app
+  registers itself on the next settings change.
 
+---
 
 ## Project structure
 
@@ -190,21 +253,12 @@ keyboard path.
 │  ├─ src/stats.rs          SQLite stats and streak
 │  ├─ capabilities/         minimal Tauri permissions for the three windows
 │  └─ tauri.conf.json       no startup window; windows are created on demand
+├─ docs/banner.svg          the banner at the top of this file
 ├─ public/chime.wav         soft two-tone chime
 └─ BreakBuddy_SPEC.md       product and technical specification
 ```
 
-## Troubleshooting
-
-- **No popup after 20 minutes** — check the tray tooltip. The timer pauses while you are
-  idle, outside `workHours`, while paused from the tray, or when
-  `doNotDisturbFullscreen` is on and a fullscreen app has focus.
-- **Popup appears on the wrong screen** — it follows the monitor under the mouse cursor
-  at the moment it is shown.
-- **Reset everything** — quit the app and delete `%APPDATA%\com.breakbuddy.app`
-  (Windows) or the equivalent app data folder.
-- **Autostart not working** — toggle `Launch at login` in Settings once; the app
-  registers itself on the next settings change.
+---
 
 ## Deliberate deviations from the spec
 
@@ -219,6 +273,8 @@ keyboard path.
 - macOS idle detection is implemented but has not been built or tested on macOS in this
   repository. Screenshare detection (not in the spec) is not implemented.
 
+---
+
 ## References
 
 - American Academy of Ophthalmology — [Computers, Digital Devices, and Eye Strain](https://www.aao.org/eye-health/tips-prevention/computer-usage). Blink rate, symptoms, screen distance and positioning, glare.
@@ -227,6 +283,8 @@ keyboard path.
 - Pucker AD, Kerr AM, Sanderson JA, Lievens C. [Digital Eye Strain: Updated Perspectives](https://doi.org/10.2147/opto.s412382) *Clinical Optometry*, 2024. Review of prevalence, symptoms and the most-studied interventions (environment, artificial tears, blinking exercises, near-work breaks).
 
 None of these organisations endorse or are affiliated with this project.
+
+---
 
 ## Agent conventions
 
@@ -237,4 +295,3 @@ None of these organisations endorse or are affiliated with this project.
   `.agents/skills` path — delete any per-agent symlink it creates.
 - `BreakBuddy_SPEC.md` is the source of truth for behavior; `caveman` governs spec
   wording, `ponytail` governs code (smallest complete change, YAGNI).
-
