@@ -13,6 +13,7 @@ export type Settings = {
   snoozeEnabled: boolean;
   snoozeMinutes: number;
   pomodoro: { focus: number; short: number; long: number; cycles: number };
+  reminderWithPomodoro: boolean;
   autostart: boolean;
   theme: "light" | "dark" | "system";
   language: Lang;
@@ -28,6 +29,7 @@ export type Snapshot = {
   cycle: number;
   cycles: number;
   popup: boolean;
+  eyeBreak: boolean;
 };
 
 export type Reminder = { kind: "work" | "break" | "resume"; tip: string };

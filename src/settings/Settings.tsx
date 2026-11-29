@@ -130,6 +130,11 @@ export default function SettingsView() {
         </Section>
 
         <Section title={t("settings.pomodoro")}>
+          <Toggle
+            label={t("settings.reminderWithPomodoro", { minutes: settings.workMinutes })}
+            checked={settings.reminderWithPomodoro}
+            onChange={(reminderWithPomodoro) => set({ reminderWithPomodoro })}
+          />
           <NumberRow
             label={t("settings.focus")}
             value={settings.pomodoro.focus}

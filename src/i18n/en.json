@@ -46,6 +46,7 @@
     "snoozeMinutes": "Snooze length (minutes)",
     "dnd": "Wait for fullscreen apps to finish",
     "focus": "Focus length (minutes)",
+    "reminderWithPomodoro": "Also remind every {minutes} min during focus",
     "short": "Short break (minutes)",
     "long": "Long break (minutes)",
     "cycles": "Focus sessions before a long break",

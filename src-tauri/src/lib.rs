@@ -101,6 +101,8 @@ fn tick(app: &AppHandle) {
 
 fn record_session(state: &AppState, settings: &Settings, kind: RemindKind, snapshot: &Snapshot) {
     let mode = match kind {
+        // An eye break during focus is a reminder, not a completed pomodoro cycle.
+        RemindKind::Work if snapshot.eye_break => "reminder",
         RemindKind::Work => settings.mode.as_str(),
         RemindKind::Break => "pomodoro",
         RemindKind::Resume => return,

@@ -38,6 +38,8 @@ pub struct Settings {
     pub snooze_enabled: bool,
     pub snooze_minutes: u64,
     pub pomodoro: Pomodoro,
+    /// Keep the 20-minute reminder running during pomodoro focus sessions.
+    pub reminder_with_pomodoro: bool,
     pub autostart: bool,
     pub theme: String,
     pub language: String,
@@ -57,6 +59,7 @@ impl Default for Settings {
             snooze_enabled: true,
             snooze_minutes: 5,
             pomodoro: Pomodoro::default(),
+            reminder_with_pomodoro: true,
             autostart: true,
             theme: "system".into(),
             language: "en".into(),
@@ -104,6 +107,7 @@ impl Settings {
     pub fn engine_config(&self) -> engine::Config {
         engine::Config {
             pomodoro: self.mode == "pomodoro",
+            reminder_with_pomodoro: self.reminder_with_pomodoro,
             work_sec: self.work_minutes.max(1) * 60,
             idle_sec: self.idle_threshold_sec.max(1),
             natural_sec: self.natural_break_sec.max(1),

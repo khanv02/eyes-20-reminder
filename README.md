@@ -23,6 +23,8 @@ Product spec: [BreakBuddy_SPEC.md](./BreakBuddy_SPEC.md).
 **Pomodoro mode (optional)**
 - Focus → "start break" prompt → break countdown → "back to work" prompt.
 - Progress ring and cycle dots; every Nth focus session gets the long break.
+- The 20-minute reminder keeps running during focus by default, on top of the pomodoro
+  cycle; turn it off in Settings → Pomodoro if you only want focus sessions.
 
 **Around the timer**
 - Tray icon reflects counting / paused / reminding, with tooltip and menu
@@ -110,6 +112,7 @@ are merged with defaults, so an older or hand-edited file keeps working.
 | `sound` | `true` | Chime on reminder |
 | `snoozeEnabled` / `snoozeMinutes` | `true` / `5` | "Remind me in …" button |
 | `pomodoro` | `{focus:25, short:5, long:15, cycles:4}` | Pomodoro timings |
+| `reminderWithPomodoro` | `true` | Keep the 20-minute reminder during focus sessions |
 | `autostart` | `true` | Launch at login |
 | `theme` | `system` | `light`, `dark`, `system` |
 | `language` | `en` | `en`, `vi` |
@@ -173,6 +176,9 @@ keyboard path.
 
 ## Deliberate deviations from the spec
 
+- The spec makes `mode` either/or; here the 20-minute reminder also runs during pomodoro
+  focus (`reminderWithPomodoro`, default on, can be switched off). An eye break never
+  resets focus time and is stored as a `reminder` session, not a pomodoro cycle.
 - Settings use a small Rust JSON store and stats use `rusqlite` instead of
   `tauri-plugin-store` / `tauri-plugin-sql`. All timer and DB logic stays in Rust and the
   webviews need no database permission.
