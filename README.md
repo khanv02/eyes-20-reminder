@@ -1,12 +1,44 @@
 # BreakBuddy
 
-A small always-on desktop app that counts **active** computer time and nudges you to
-take a real break. Windows 10/11 and macOS 12+; built with Tauri 2, React and Rust.
+**A small always-on desktop app that counts your active screen time and nudges you to
+look away — the 20-20-20 way.**
+
+Windows 10/11 and macOS 12+ · Tauri 2 · React · Rust
 
 The timer runs in the Rust core, so it keeps counting with every window closed. Only
 OS idle seconds are read — no keylogging, no screenshots, no network calls.
 
 Product spec: [BreakBuddy_SPEC.md](./BreakBuddy_SPEC.md).
+
+---
+
+## Why 20-20-20
+
+Staring at a screen for hours is not going to ruin your eyes, but it does make them
+uncomfortable. The American Academy of Ophthalmology puts it plainly: digital eye strain
+"affects people of all ages," and the usual signs are blurred vision, aching, dryness and
+tearing. One measurable cause is blink rate — people normally blink about 15 times a
+minute, but drop to roughly **5 to 7 times a minute** at a screen.
+
+The widely taught countermeasure is the **20-20-20 rule**:
+
+> Every **20 minutes**, look at something **20 feet** (6 m) away for at least **20 seconds**.
+
+The American Optometric Association recommends exactly this — "take a 20-second break to
+view something 20 feet away every 20 minutes" — and adds a longer rest of 15 minutes
+after two hours of continuous use. BreakBuddy defaults to that 20-minute interval, and
+the break tips it shows are the practical half of the advice: blink, look into the
+distance, drop your shoulders, drink water.
+
+**One honest caveat.** The rule is clinical guidance, not settled science. A 2023 study
+in *Optometry and Vision Science* (Johnson & Rosenfield) put 30 people through a
+40-minute reading task with breaks every 5, 10, 20 or 40 minutes and found **no
+significant effect** of scheduled breaks on reported symptoms, reading speed or accuracy.
+That is one small, short study against decades of clinical practice — it does not mean
+the habit is useless, but it does mean you should not treat a timer as treatment. If your
+eyes are consistently red, blurry, watery, light-sensitive or painful, see an eye doctor.
+
+Sources are listed at the end of this file.
 
 ---
 
@@ -186,6 +218,15 @@ keyboard path.
 - No auto-updater; the spec marks it as optional / v1.1.
 - macOS idle detection is implemented but has not been built or tested on macOS in this
   repository. Screenshare detection (not in the spec) is not implemented.
+
+## References
+
+- American Academy of Ophthalmology — [Computers, Digital Devices, and Eye Strain](https://www.aao.org/eye-health/tips-prevention/computer-usage). Blink rate, symptoms, screen distance and positioning, glare.
+- American Optometric Association — [Computer vision syndrome (Digital eye strain)](https://www.aoa.org/healthy-eyes/eye-and-vision-conditions/computer-vision-syndrome). The 20-20-20 rule, rest breaks, ergonomics.
+- Johnson S, Rosenfield M. [20-20-20 Rule: Are These Numbers Justified?](https://doi.org/10.1097/opx.0000000000001971) *Optometry and Vision Science*, 2023. The negative-result study cited above.
+- Pucker AD, Kerr AM, Sanderson JA, Lievens C. [Digital Eye Strain: Updated Perspectives](https://doi.org/10.2147/opto.s412382) *Clinical Optometry*, 2024. Review of prevalence, symptoms and the most-studied interventions (environment, artificial tears, blinking exercises, near-work breaks).
+
+None of these organisations endorse or are affiliated with this project.
 
 ## Agent conventions
 
