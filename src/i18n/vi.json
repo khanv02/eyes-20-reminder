@@ -56,10 +56,12 @@
     "themeSystem": "Theo hệ thống",
     "language": "Ngôn ngữ",
     "instant": "Thay đổi có hiệu lực ngay.",
+    "saveClose": "Lưu & đóng",
     "openStats": "Mở thống kê"
   },
   "stats": {
     "title": "Chuyện nghỉ ngơi",
+    "about": "Số lần được nhắc, số lần đã nghỉ, thời gian dùng máy và vòng pomodoro — chỉ lưu trên máy này.",
     "today": "Hôm nay",
     "reminders": "Lần nhắc",
     "done": "Lần đã nghỉ",

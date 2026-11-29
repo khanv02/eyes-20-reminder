@@ -44,6 +44,9 @@ export default function StatsView() {
   return (
     <div className="window-surface min-h-screen px-5 py-4 text-sm">
       <h1 className="text-base font-semibold">BreakBuddy · {t("stats.title")}</h1>
+      <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+        {t("stats.about")}
+      </p>
 
       <div className="mt-3 grid grid-cols-2 gap-2">
         <Card label={t("stats.reminders")} value={String(data?.today.reminders ?? 0)} />

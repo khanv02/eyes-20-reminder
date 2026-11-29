@@ -56,10 +56,12 @@
     "themeSystem": "System",
     "language": "Language",
     "instant": "Changes apply immediately.",
+    "saveClose": "Save & close",
     "openStats": "Open stats"
   },
   "stats": {
     "title": "Your breaks",
+    "about": "Reminders you got, breaks you finished, active time and pomodoro cycles — stored only on this computer.",
     "today": "Today",
     "reminders": "Reminders",
     "done": "Breaks taken",

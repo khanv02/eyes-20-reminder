@@ -60,6 +60,16 @@ fn no_activate(_win: &WebviewWindow) {}
 
 pub fn hide_popup(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(POPUP_LABEL) {
+        #[cfg(windows)]
+        {
+            // Shown with raw ShowWindow (SW_SHOWNOACTIVATE), so hide the same way:
+            // Tauri still believes the window is hidden and its hide() is a no-op.
+            use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+            if let Ok(hwnd) = win.hwnd() {
+                unsafe { ShowWindow(hwnd.0 as *mut core::ffi::c_void, SW_HIDE) };
+                return;
+            }
+        }
         let _ = win.hide();
     }
 }

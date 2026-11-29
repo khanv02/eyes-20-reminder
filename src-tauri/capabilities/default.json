@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Capabilities for the BreakBuddy popup, settings and stats windows",
   "windows": ["popup", "settings", "stats"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-close"]
 }

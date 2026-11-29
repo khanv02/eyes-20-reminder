@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { ReactNode } from "react";
 import { useStore } from "../store";
 
@@ -193,6 +194,13 @@ export default function SettingsView() {
       <p className="mt-4 text-[11px] text-slate-500 dark:text-slate-400">
         {t("settings.instant")}
       </p>
+
+      <button
+        onClick={() => getCurrentWindow().close()}
+        className="mt-3 w-full rounded-xl bg-emerald-600 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-700"
+      >
+        {t("settings.saveClose")}
+      </button>
     </div>
   );
 }
