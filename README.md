@@ -168,7 +168,7 @@ break threshold is treated as time away.
 | Rust → UI | `timer:nudge` | — (popup shakes, chime replays) |
 | Rust → UI | `settings:changed` | full settings object |
 | Rust → UI | `stats:changed` | — (stats window reloads) |
-| UI → Rust | `complete_break`, `start_break`, `snooze`, `pause`, `resume_timer` | see spec §6 |
+| UI → Rust | `complete_break` (primary: starts the break when prompted, otherwise Done), `snooze`, `pause`, `resume_timer` | see spec §6 |
 | UI → Rust | `get_settings`, `update_settings`, `get_stats`, `get_snapshot`, `get_reminder` | |
 | UI → Rust | `open_settings`, `open_stats`, `quit` | |
 

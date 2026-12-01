@@ -14,8 +14,8 @@ use engine::{Effect, Engine, RemindKind, Snapshot};
 use serde::Serialize;
 use settings::Settings;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::MacosLauncher;
@@ -29,7 +29,6 @@ pub struct AppState {
     dir: PathBuf,
     /// SQLite row of the reminder on screen, completed when the user acts.
     session: Mutex<Option<i64>>,
-    popup_shown: AtomicBool,
     reminder: Mutex<Option<Reminder>>,
     tray_state: Mutex<&'static str>,
     tip: AtomicUsize,
@@ -43,60 +42,78 @@ struct Reminder {
 
 const TIPS: [&str; 4] = ["lookAway", "stretch", "water", "shoulders"];
 
+/// A panic in one holder must not brick every later `lock()`. The data is plain
+/// timer state, so recovering the guard is safe.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 
 fn spawn_ticker(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(1));
-        tick(&app);
+        // A single bad tick must never stop every future reminder.
+        let tick = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tick(&app)));
+        if tick.is_err() {
+            eprintln!("tick failed; continuing");
+        }
     });
 }
 
 fn tick(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let idle_secs = idle::idle_seconds();
-    let (effects, snapshot, paused) = {
-        let mut engine = state.engine.lock().unwrap();
-        let effects = engine.tick(Instant::now(), idle_secs);
-        (effects, engine.snapshot(), engine.is_paused())
+    let settings = lock(&state.settings).clone();
+
+    let (effects, snapshot) = {
+        let mut engine = lock(&state.engine);
+        let effects = engine.tick(Instant::now(), idle::idle_seconds());
+        (effects, engine.snapshot())
     };
-    let settings = state.settings.lock().unwrap().clone();
 
     for effect in effects {
         match effect {
             Effect::Show(kind) => {
-                record_session(&state, &settings, kind, &snapshot);
+                // Arm the popup first: a slow/failed stats write must not delay it.
                 let tip = TIPS[state.tip.fetch_add(1, Ordering::Relaxed) % TIPS.len()];
-                state.reminder.lock().unwrap().replace(Reminder { kind: kind.as_str(), tip });
+                *lock(&state.reminder) = Some(Reminder { kind: kind.as_str(), tip });
+                record_session(&state, &settings, kind, &snapshot);
             }
             Effect::Nudge => {
-                let _ = app.emit("timer:nudge", ());
+                // A popup deferred by fullscreen/work hours must not chime from nowhere.
+                if windows::popup_visible(app) {
+                    let _ = app.emit("timer:nudge", ());
+                }
             }
-            Effect::Hide => {}
         }
     }
 
-    // Drive popup visibility from the snapshot so a deferred reminder appears as
-    // soon as fullscreen, work hours or a manual pause stop blocking it.
+    sync_popup(app, &state, &settings, &snapshot);
+    let _ = app.emit("timer:tick", &snapshot);
+    update_tray(app, &state, &snapshot, &settings);
+}
+
+/// Drives the popup from the snapshot every tick. A card the OS hid, or a show
+/// that failed once, is retried instead of staying lost until the app restarts.
+fn sync_popup(app: &AppHandle, state: &AppState, settings: &Settings, snapshot: &Snapshot) {
+    // Deferring a reminder keeps it armed; it appears as soon as the blocker ends.
     let allowed = settings.inside_work_hours()
         && !(settings.do_not_disturb_fullscreen && idle::fullscreen_foreground());
-    let shown = state.popup_shown.load(Ordering::Relaxed);
-    if snapshot.popup && allowed && !shown {
-        if let Some(reminder) = state.reminder.lock().unwrap().clone() {
+
+    if snapshot.popup && allowed {
+        if let Some(reminder) = lock(&state.reminder).clone() {
+            // Only announce a real transition: the popup chimes on `timer:remind`.
             if windows::show_popup(app, &settings.popup_corner) {
-                state.popup_shown.store(true, Ordering::Relaxed);
                 let _ = app.emit("timer:remind", reminder);
             }
         }
-    } else if !snapshot.popup {
-        state.reminder.lock().unwrap().take();
-        if shown {
-            state.popup_shown.store(false, Ordering::Relaxed);
-            windows::hide_popup(app);
-        }
+        return;
     }
 
-    let _ = app.emit("timer:tick", &snapshot);
-    update_tray(app, &state, &snapshot, &settings, paused);
+    if !snapshot.popup {
+        *lock(&state.reminder) = None;
+        lock(&state.session).take();
+    }
+    windows::hide_popup(app);
 }
 
 fn record_session(state: &AppState, settings: &Settings, kind: RemindKind, snapshot: &Snapshot) {
@@ -107,40 +124,27 @@ fn record_session(state: &AppState, settings: &Settings, kind: RemindKind, snaps
         RemindKind::Break => "pomodoro",
         RemindKind::Resume => return,
     };
-    let id = state.db.lock().unwrap().record_reminder(mode, snapshot.active_sec);
+    let id = lock(&state.db).record_reminder(mode, snapshot.active_sec);
     if let Some(id) = id {
-        state.session.lock().unwrap().replace(id);
+        lock(&state.session).replace(id);
     }
 }
 
 fn complete_session(state: &AppState) {
-    if let Some(id) = state.session.lock().unwrap().take() {
-        state.db.lock().unwrap().complete(id);
+    if let Some(id) = lock(&state.session).take() {
+        lock(&state.db).complete(id);
     }
 }
 
-fn hide_popup(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    if state.popup_shown.swap(false, Ordering::Relaxed) {
-        windows::hide_popup(app);
-    }
-}
-
-fn update_tray(
-    app: &AppHandle,
-    state: &AppState,
-    snapshot: &Snapshot,
-    settings: &Settings,
-    paused: bool,
-) {
+fn update_tray(app: &AppHandle, state: &AppState, snapshot: &Snapshot, settings: &Settings) {
     let icon = if snapshot.popup {
         "reminding"
-    } else if paused || snapshot.state == "paused" {
+    } else if snapshot.state == "paused" {
         "paused"
     } else {
         "working"
     };
-    let mut current = state.tray_state.lock().unwrap();
+    let mut current = lock(&state.tray_state);
     if *current != icon {
         *current = icon;
         tray::set_state(app, icon);
@@ -174,27 +178,28 @@ fn mmss(secs: u64) -> String {
 
 // ---- actions shared by IPC, tray menu and global shortcut -------------------
 
-/// Done: acknowledge the reminder or return from a break.
+/// The one primary action: start the break when prompted, otherwise Done.
 pub fn finish(app: &AppHandle) {
     let state = app.state::<AppState>();
-    state.engine.lock().unwrap().done(Instant::now());
-    complete_session(&state);
-    hide_popup(app);
-    let _ = app.emit("stats:changed", ());
+    if lock(&state.engine).primary_action(Instant::now()) {
+        complete_session(&state);
+        let _ = app.emit("stats:changed", ());
+    }
+    windows::hide_popup(app);
 }
 
 pub fn pause_for(app: &AppHandle, minutes: Option<u64>) {
     let state = app.state::<AppState>();
     let until = match minutes {
-        Some(m) => Instant::now() + Duration::from_secs(m.max(1) * 60),
+        Some(m) => Instant::now() + Duration::from_secs(m.clamp(1, 24 * 60) * 60),
         None => Instant::now() + until_tomorrow(),
     };
-    state.engine.lock().unwrap().pause(Some(until));
-    hide_popup(app);
+    lock(&state.engine).pause(Some(until));
+    windows::hide_popup(app);
 }
 
 pub fn resume(app: &AppHandle) {
-    app.state::<AppState>().engine.lock().unwrap().resume();
+    lock(&app.state::<AppState>().engine).resume();
 }
 
 fn until_tomorrow() -> Duration {
@@ -216,17 +221,9 @@ fn complete_break(app: AppHandle) {
 }
 
 #[tauri::command]
-fn start_break(app: AppHandle, state: State<'_, AppState>) {
-    state.engine.lock().unwrap().start_break(Instant::now());
-    complete_session(&state);
-    hide_popup(&app);
-    let _ = app.emit("stats:changed", ());
-}
-
-#[tauri::command]
 fn snooze(app: AppHandle, state: State<'_, AppState>, minutes: u64) {
-    state.engine.lock().unwrap().snooze(Instant::now(), minutes.max(1));
-    hide_popup(&app);
+    lock(&state.engine).snooze(Instant::now(), minutes.clamp(1, 24 * 60));
+    windows::hide_popup(&app);
 }
 
 #[tauri::command]
@@ -241,18 +238,18 @@ fn resume_timer(app: AppHandle) {
 
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Settings {
-    state.settings.lock().unwrap().clone()
+    lock(&state.settings).clone()
 }
 
 #[tauri::command]
 fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serde_json::Value) -> Settings {
     let next = {
-        let mut settings = state.settings.lock().unwrap();
+        let mut settings = lock(&state.settings);
         settings.apply_patch(patch);
         settings.save(&state.dir);
         settings.clone()
     };
-    state.engine.lock().unwrap().set_config(next.engine_config());
+    lock(&state.engine).set_config(next.engine_config());
     apply_autostart(&app, next.autostart);
     let _ = app.emit("settings:changed", &next);
     next
@@ -260,17 +257,17 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serde_json
 
 #[tauri::command]
 fn get_stats(state: State<'_, AppState>) -> Result<stats::StatsPayload, String> {
-    state.db.lock().unwrap().payload().map_err(|err| err.to_string())
+    lock(&state.db).payload().map_err(|err| err.to_string())
 }
 
 #[tauri::command]
 fn get_snapshot(state: State<'_, AppState>) -> Snapshot {
-    state.engine.lock().unwrap().snapshot()
+    lock(&state.engine).snapshot()
 }
 
 #[tauri::command]
 fn get_reminder(state: State<'_, AppState>) -> Option<Reminder> {
-    state.reminder.lock().unwrap().clone()
+    lock(&state.reminder).clone()
 }
 
 #[tauri::command]
@@ -322,7 +319,6 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             complete_break,
-            start_break,
             snooze,
             pause,
             resume_timer,
@@ -354,7 +350,6 @@ pub fn run() {
                 db: Mutex::new(db),
                 dir,
                 session: Mutex::new(None),
-                popup_shown: AtomicBool::new(false),
                 reminder: Mutex::new(None),
                 tray_state: Mutex::new("working"),
                 tip: AtomicUsize::new(0),

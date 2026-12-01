@@ -224,8 +224,7 @@ Edge cases:
 
 | Command | Args | Effect |
 |---|---|---|
-| `complete_break` | none | Hide popup, reset timer, state = Working |
-| `start_break` | none | Pomodoro: begin break countdown |
+| `complete_break` | none | Primary action: in `BreakPrompt` begins the break countdown, otherwise hides popup, resets timer, state = Working |
 | `snooze` | `minutes: number` | Hide popup, re-remind later |
 | `pause` | `minutes: number \| "today"` | Manual pause |
 | `resume` | none | Clear manual pause |

@@ -13,7 +13,8 @@ export default function Popup() {
 
   const kind = reminder?.kind ?? "work";
   const pomodoro = settings?.mode === "pomodoro";
-  const done = () => invoke(kind === "break" ? "start_break" : "complete_break");
+  // Rust decides: the same button starts the break when prompted, else Done.
+  const done = () => invoke("complete_break");
   const snooze = () => invoke("snooze", { minutes: settings?.snoozeMinutes ?? 5 });
 
   useEffect(() => {

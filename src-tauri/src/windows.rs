@@ -13,6 +13,8 @@ const MARGIN: f64 = 16.0;
 
 pub fn show_popup(app: &AppHandle, corner: &str) -> bool {
     let win = match app.get_webview_window(POPUP_LABEL) {
+        // Already on screen: never churn the window or replay the reminder event.
+        Some(win) if window_visible(&win) => return false,
         Some(win) => win,
         None => match build_popup(app) {
             Ok(win) => win,
@@ -22,8 +24,29 @@ pub fn show_popup(app: &AppHandle, corner: &str) -> bool {
             }
         },
     };
-    place(&app, &win, corner);
+    place(app, &win, corner);
     present(&win)
+}
+
+/// Whether the popup is really on screen right now. The OS can hide or
+/// minimize it behind our back (Show Desktop, display changes), so the tick
+/// loop cannot trust a cached flag.
+pub fn popup_visible(app: &AppHandle) -> bool {
+    app.get_webview_window(POPUP_LABEL)
+        .is_some_and(|win| window_visible(&win))
+}
+
+fn window_visible(win: &WebviewWindow) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+        if let Ok(hwnd) = win.hwnd() {
+            let handle = hwnd.0;
+            // SAFETY: read-only queries on a window handle this app owns.
+            return unsafe { IsWindowVisible(handle) != 0 && IsIconic(handle) == 0 };
+        }
+    }
+    win.is_visible().unwrap_or(false)
 }
 
 fn present(win: &WebviewWindow) -> bool {
@@ -32,11 +55,11 @@ fn present(win: &WebviewWindow) -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
         if let Ok(hwnd) = win.hwnd() {
             // Show without activating: the user's keyboard focus must stay put.
-            unsafe { ShowWindow(hwnd.0 as *mut core::ffi::c_void, SW_SHOWNOACTIVATE) };
-            return true;
+            unsafe { ShowWindow(hwnd.0, SW_SHOWNOACTIVATE) };
+            return window_visible(win);
         }
     }
-    win.show().is_ok()
+    win.show().is_ok() && window_visible(win)
 }
 
 /// Borderless tool window that never takes focus (WCAG-friendly: clicks still work).
@@ -46,7 +69,7 @@ fn no_activate(win: &WebviewWindow) {
         GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
     let Ok(hwnd) = win.hwnd() else { return };
-    let hwnd = hwnd.0 as *mut core::ffi::c_void;
+    let hwnd = hwnd.0;
     unsafe {
         let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         let extra = (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize;
@@ -59,19 +82,21 @@ fn no_activate(_win: &WebviewWindow) {}
 
 
 pub fn hide_popup(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window(POPUP_LABEL) {
-        #[cfg(windows)]
-        {
-            // Shown with raw ShowWindow (SW_SHOWNOACTIVATE), so hide the same way:
-            // Tauri still believes the window is hidden and its hide() is a no-op.
-            use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
-            if let Ok(hwnd) = win.hwnd() {
-                unsafe { ShowWindow(hwnd.0 as *mut core::ffi::c_void, SW_HIDE) };
-                return;
-            }
-        }
-        let _ = win.hide();
+    let Some(win) = app.get_webview_window(POPUP_LABEL) else { return };
+    if !window_visible(&win) {
+        return;
     }
+    #[cfg(windows)]
+    {
+        // Shown with raw ShowWindow (SW_SHOWNOACTIVATE), so hide the same way:
+        // Tauri still believes the window is hidden and its hide() is a no-op.
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        if let Ok(hwnd) = win.hwnd() {
+            unsafe { ShowWindow(hwnd.0, SW_HIDE) };
+            return;
+        }
+    }
+    let _ = win.hide();
 }
 
 fn build_popup(app: &AppHandle) -> tauri::Result<WebviewWindow> {
