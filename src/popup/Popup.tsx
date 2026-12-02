@@ -23,14 +23,6 @@ export default function Popup() {
     audio.current?.play().catch(() => {});
   }, [reminder, nudges, settings?.sound]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Enter") done();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
-
   const title =
     kind === "work"
       ? t("popup.workTitle", { minutes: settings?.workMinutes ?? 20 })
@@ -39,7 +31,8 @@ export default function Popup() {
         : t("popup.resumeTitle");
   const tip = reminder?.tip ? t(`tips.${reminder.tip}`) : t("popup.workBody");
   const action = kind === "break" ? t("popup.startBreak") : t("popup.done");
-  const showSnooze = kind !== "break" && settings?.snoozeEnabled;
+  // Snooze only exists in the reminder state; the resume prompt ignores it.
+  const showSnooze = kind === "work" && settings?.snoozeEnabled;
 
   return (
     <div key={nudges} className={nudges > 0 ? "animate-[shake_0.5s_ease-in-out]" : undefined}>

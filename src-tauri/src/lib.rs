@@ -243,14 +243,18 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
 
 #[tauri::command]
 fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serde_json::Value) -> Settings {
-    let next = {
+    let (next, language_changed) = {
         let mut settings = lock(&state.settings);
+        let before = settings.language.clone();
         settings.apply_patch(patch);
         settings.save(&state.dir);
-        settings.clone()
+        (settings.clone(), settings.language != before)
     };
     lock(&state.engine).set_config(next.engine_config());
     apply_autostart(&app, next.autostart);
+    if language_changed {
+        tray::set_language(&app, &next.language);
+    }
     let _ = app.emit("settings:changed", &next);
     next
 }
@@ -272,12 +276,12 @@ fn get_reminder(state: State<'_, AppState>) -> Option<Reminder> {
 
 #[tauri::command]
 fn open_settings(app: AppHandle) {
-    windows::open_window(&app, windows::SETTINGS_LABEL, "BreakBuddy — Settings", 460.0, 620.0);
+    windows::open_settings(&app);
 }
 
 #[tauri::command]
 fn open_stats(app: AppHandle) {
-    windows::open_window(&app, windows::STATS_LABEL, "BreakBuddy — Stats", 420.0, 480.0);
+    windows::open_stats(&app);
 }
 
 #[tauri::command]

@@ -166,3 +166,11 @@ pub fn open_window(app: &AppHandle, label: &str, title: &str, width: f64, height
         eprintln!("{label} window failed: {err}");
     }
 }
+
+pub fn open_settings(app: &AppHandle) {
+    open_window(app, SETTINGS_LABEL, "BreakBuddy — Settings", 460.0, 620.0);
+}
+
+pub fn open_stats(app: &AppHandle) {
+    open_window(app, STATS_LABEL, "BreakBuddy — Stats", 420.0, 480.0);
+}

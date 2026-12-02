@@ -35,7 +35,7 @@ fn label(language: &str, key: &str) -> &'static str {
     }
 }
 
-pub fn init(app: &AppHandle, language: &str) -> tauri::Result<()> {
+fn menu(app: &AppHandle, language: &str) -> tauri::Result<Menu<tauri::Wry>> {
     let pause30 = MenuItem::with_id(app, "pause-30", label(language, "pause30"), true, None::<&str>)?;
     let pause60 = MenuItem::with_id(app, "pause-60", label(language, "pause60"), true, None::<&str>)?;
     let pause_today =
@@ -45,7 +45,7 @@ pub fn init(app: &AppHandle, language: &str) -> tauri::Result<()> {
     let settings = MenuItem::with_id(app, "settings", label(language, "settings"), true, None::<&str>)?;
     let stats = MenuItem::with_id(app, "stats", label(language, "stats"), true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", label(language, "quit"), true, None::<&str>)?;
-    let menu = Menu::with_items(
+    Menu::with_items(
         app,
         &[
             &done,
@@ -60,11 +60,13 @@ pub fn init(app: &AppHandle, language: &str) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
-    )?;
+    )
+}
 
+pub fn init(app: &AppHandle, language: &str) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(ID)
         .tooltip("BreakBuddy")
-        .menu(&menu)
+        .menu(&menu(app, language)?)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "done" => crate::finish(app),
@@ -72,8 +74,8 @@ pub fn init(app: &AppHandle, language: &str) -> tauri::Result<()> {
             "pause-60" => crate::pause_for(app, Some(60)),
             "pause-today" => crate::pause_for(app, None),
             "resume" => crate::resume(app),
-            "settings" => windows::open_window(app, windows::SETTINGS_LABEL, "BreakBuddy — Settings", 460.0, 620.0),
-            "stats" => windows::open_window(app, windows::STATS_LABEL, "BreakBuddy — Stats", 420.0, 480.0),
+            "settings" => windows::open_settings(app),
+            "stats" => windows::open_stats(app),
             "quit" => app.exit(0),
             _ => {}
         });
@@ -82,6 +84,17 @@ pub fn init(app: &AppHandle, language: &str) -> tauri::Result<()> {
     }
     builder.build(app)?;
     Ok(())
+}
+
+/// Rebuild the menu so its labels follow a language change.
+pub fn set_language(app: &AppHandle, language: &str) {
+    let Some(tray) = app.tray_by_id(ID) else { return };
+    match menu(app, language) {
+        Ok(menu) => {
+            let _ = tray.set_menu(Some(menu));
+        }
+        Err(err) => eprintln!("tray menu: {err}"),
+    }
 }
 
 pub fn set_state(app: &AppHandle, state: &str) {

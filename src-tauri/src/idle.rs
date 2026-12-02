@@ -8,8 +8,25 @@ mod platform {
     };
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-    use windows_sys::Win32::Foundation::RECT;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
+    use windows_sys::Win32::Foundation::{HWND, RECT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, GetWindowRect,
+    };
+
+    /// Shell windows also cover the whole monitor; they are not fullscreen apps.
+    const SHELL_CLASSES: [&str; 4] = [
+        "Progman",              // desktop
+        "WorkerW",              // desktop wallpaper host
+        "Shell_TrayWnd",        // taskbar
+        "Shell_SecondaryTrayWnd",
+    ];
+
+    fn class_name(hwnd: HWND) -> Option<String> {
+        let mut buf = [0u16; 256];
+        // SAFETY: buf is writable and the handle came from the OS.
+        let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+        (len > 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+    }
 
     pub fn idle_seconds() -> u64 {
         let mut info = LASTINPUTINFO {
@@ -33,22 +50,20 @@ mod platform {
             if hwnd.is_null() {
                 return false;
             }
+            if class_name(hwnd).is_some_and(|class| SHELL_CLASSES.contains(&class.as_str())) {
+                return false;
+            }
             let mut rect = RECT::default();
             if GetWindowRect(hwnd, &mut rect) == 0 {
                 return false;
             }
             let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             let Some(info) = monitor_info(monitor) else { return false };
-            let covers_monitor = rect.left <= info.rcMonitor.left
+            // A maximized window stops at the work area; fullscreen covers the monitor.
+            rect.left <= info.rcMonitor.left
                 && rect.top <= info.rcMonitor.top
                 && rect.right >= info.rcMonitor.right
-                && rect.bottom >= info.rcMonitor.bottom;
-            let covers_work_area = rect.left <= info.rcWork.left
-                && rect.top <= info.rcWork.top
-                && rect.right >= info.rcWork.right
-                && rect.bottom >= info.rcWork.bottom;
-            // The desktop/shell also covers the monitor; don't treat it as fullscreen.
-            covers_monitor && !covers_work_area
+                && rect.bottom >= info.rcMonitor.bottom
         }
     }
 

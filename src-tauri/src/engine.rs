@@ -201,12 +201,21 @@ impl Engine {
             ),
             _ => (0, 1.0),
         };
+        // A completed set must show "4/4", not wrap to "0/4" on the long-break prompt.
+        let cycle = if self.cfg.cycles == 0 {
+            0
+        } else {
+            match self.cycle % self.cfg.cycles {
+                0 if self.cycle > 0 => self.cfg.cycles,
+                n => n,
+            }
+        };
         Snapshot {
             state: state.as_str(),
             active_sec: self.active,
             remaining_sec: remaining,
             progress,
-            cycle: if self.cfg.cycles == 0 { 0 } else { self.cycle % self.cfg.cycles },
+            cycle,
             cycles: self.cfg.cycles,
             popup: matches!(
                 self.state,
@@ -296,7 +305,7 @@ impl Engine {
         let due = now.saturating_duration_since(shown) >= NUDGE_AFTER
             && self
                 .last_nudge
-                .map_or(true, |t| now.saturating_duration_since(t) >= NUDGE_EVERY);
+                .is_none_or(|t| now.saturating_duration_since(t) >= NUDGE_EVERY);
         if due {
             self.last_nudge = Some(now);
             fx.push(Effect::Nudge);
@@ -382,7 +391,7 @@ impl Engine {
             State::ResumePrompt => {
                 self.active = 0;
                 self.reminder_active = 0;
-                if self.cfg.cycles > 0 && self.cycle % self.cfg.cycles == 0 {
+                if self.cfg.cycles > 0 && self.cycle.is_multiple_of(self.cfg.cycles) {
                     self.cycle = 0;
                 }
                 self.state = State::Focus;
@@ -396,7 +405,7 @@ impl Engine {
         if self.state != State::BreakPrompt {
             return;
         }
-        let long = self.cfg.cycles > 0 && self.cycle % self.cfg.cycles == 0;
+        let long = self.cfg.cycles > 0 && self.cycle.is_multiple_of(self.cfg.cycles);
         self.break_total = if long { self.cfg.long_sec } else { self.cfg.short_sec };
         self.break_left = self.break_total;
         self.reminder_active = 0;
@@ -706,6 +715,30 @@ mod tests {
         assert_eq!(fx, vec![Effect::Show(RemindKind::Work)]);
         assert!(e.primary_action(t));
         assert_eq!(e.snapshot().active_sec, 0);
+    }
+
+    #[test]
+    fn long_break_prompt_shows_full_cycle() {
+        let now = Instant::now();
+        let cfg = Config {
+            pomodoro: true,
+            focus_sec: 5,
+            short_sec: 5,
+            cycles: 2,
+            ..Config::default()
+        };
+        let mut e = Engine::new(cfg, now);
+
+        let t = run(&mut e, now, 5, 0).0;
+        assert_eq!(e.snapshot().cycle, 1);
+        e.primary_action(t); // short break
+
+        let t = run(&mut e, t, 5, 0).0; // break ends → resume prompt
+        e.primary_action(t); // back to focus
+        run(&mut e, t, 5, 0);
+        assert_eq!(e.state(), State::BreakPrompt);
+        assert_eq!(e.snapshot().cycle, 2, "the Nth prompt must read N/N, not 0/N");
+        assert_eq!(e.snapshot().cycles, 2);
     }
 
     #[test]
