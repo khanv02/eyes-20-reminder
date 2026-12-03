@@ -64,11 +64,16 @@ fn tick(app: &AppHandle) {
     let state = app.state::<AppState>();
     let settings = lock(&state.settings).clone();
 
-    let (effects, snapshot) = {
+    let (effects, snapshot, credited) = {
         let mut engine = lock(&state.engine);
         let effects = engine.tick(Instant::now(), idle::idle_seconds());
-        (effects, engine.snapshot())
+        let credited = engine.take_credited();
+        (effects, engine.snapshot(), credited)
     };
+    lock(&state.db).add_active_secs(credited);
+    if credited > 0 && snapshot.active_sec % 60 == 0 {
+        let _ = app.emit("stats:changed", ());
+    }
 
     for effect in effects {
         match effect {

@@ -122,6 +122,8 @@ pub struct Engine {
     break_total: u64,
     cycle: u32,
     last: Instant,
+    /// Seconds credited to active use since the last `take_credited()`.
+    credited: u64,
     shown_at: Option<Instant>,
     last_nudge: Option<Instant>,
     snooze_until: Option<Instant>,
@@ -141,6 +143,7 @@ impl Engine {
             break_total: 0,
             cycle: 0,
             last: now,
+            credited: 0,
             shown_at: None,
             last_nudge: None,
             snooze_until: None,
@@ -164,6 +167,12 @@ impl Engine {
             self.reminder_active = 0;
             self.shown_at = None;
         }
+    }
+
+    /// Active seconds counted since the previous call; the caller persists them
+    /// per local day so partial sessions are not lost.
+    pub fn take_credited(&mut self) -> u64 {
+        std::mem::take(&mut self.credited)
     }
 
     pub fn state(&self) -> State {
@@ -277,6 +286,7 @@ impl Engine {
                     self.state = State::Paused;
                 } else {
                     self.active += dt;
+                    self.credited += dt;
                     if self.active >= self.cfg.work_sec {
                         self.enter_reminding(now, fx, false);
                     }
@@ -321,6 +331,7 @@ impl Engine {
                     self.reminder_active = 0;
                 } else if idle < self.cfg.idle_sec {
                     self.active += dt;
+                    self.credited += dt;
                     self.reminder_active += dt;
                     if self.active >= self.cfg.focus_sec {
                         self.state = State::BreakPrompt;
@@ -483,6 +494,19 @@ mod tests {
             ..Config::default()
         };
         (Engine::new(cfg, now), now)
+    }
+
+    #[test]
+    fn active_time_is_reported_for_usage_stats() {
+        let (mut e, t0) = engine(false);
+        run(&mut e, t0, 10, 0);
+        assert_eq!(e.take_credited(), 10);
+        assert_eq!(e.take_credited(), 0, "credit is consumed once");
+
+        // Idle time is not usage.
+        let t = t0 + Duration::from_secs(10);
+        run(&mut e, t, 5, 130);
+        assert_eq!(e.take_credited(), 0);
     }
 
     #[test]

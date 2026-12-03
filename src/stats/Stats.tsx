@@ -11,7 +11,14 @@ type Day = {
   pomodoroCycles: number;
 };
 
-type Payload = { today: Day; days: Day[]; streak: number };
+type Payload = {
+  today: Day;
+  week: Day[];
+  lastWeek: Day[];
+  avgSecs: number;
+  lastAvgSecs: number;
+  streak: number;
+};
 
 export default function StatsView() {
   const [data, setData] = useState<Payload | null>(null);
@@ -38,8 +45,13 @@ export default function StatsView() {
     return t("stats.hours", { h: Math.floor(minutes / 60), m: minutes % 60 });
   };
 
-  const days = data?.days ?? [];
-  const max = Math.max(1, ...days.map((d) => d.done));
+  const days = data?.week ?? [];
+  const max = Math.max(1, ...days.map((d) => d.activeSecs));
+  const avg = data?.avgSecs ?? 0;
+  const lastAvg = data?.lastAvgSecs ?? 0;
+  const delta = avg - lastAvg;
+  const pct = lastAvg > 0 ? Math.round((delta / lastAvg) * 100) : null;
+  const hasData = days.some((d) => d.activeSecs > 0 || d.reminders > 0);
 
   return (
     <div className="window-surface min-h-screen px-5 py-4 text-sm">
@@ -59,7 +71,7 @@ export default function StatsView() {
         <h2 className="text-[12px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
           {t("stats.week")}
         </h2>
-        {days.every((d) => d.reminders === 0) ? (
+        {!hasData ? (
           <p className="mt-2 text-[12px] text-slate-500 dark:text-slate-400">{t("stats.empty")}</p>
         ) : (
           <div className="mt-3 flex h-28 items-end gap-1.5">
@@ -72,10 +84,10 @@ export default function StatsView() {
                 <div key={day.date} className="flex flex-1 flex-col items-center gap-1">
                   <div className="flex w-full flex-1 items-end">
                     <div
-                      title={`${day.date}: ${day.done}`}
-                      style={{ height: `${Math.max(4, (day.done / max) * 100)}%` }}
+                      title={`${day.date}: ${duration(day.activeSecs)}`}
+                      style={{ height: `${Math.max(4, (day.activeSecs / max) * 100)}%` }}
                       className={`w-full rounded-t-md ${
-                        day.done > 0 ? "bg-emerald-500" : "bg-emerald-500/20"
+                        day.activeSecs > 0 ? "bg-emerald-500" : "bg-emerald-500/20"
                       }`}
                     />
                   </div>
@@ -85,6 +97,30 @@ export default function StatsView() {
             })}
           </div>
         )}
+
+        <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-2 dark:border-slate-700">
+          <div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {t("stats.avgWeek")}
+            </p>
+            <p className="text-base font-semibold tabular-nums">{duration(avg)}</p>
+          </div>
+          <p
+            className={`text-xs font-medium tabular-nums ${
+              delta > 0
+                ? "text-amber-600 dark:text-amber-400"
+                : delta < 0
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            {pct === null
+              ? t("stats.noLastWeek")
+              : `${delta === 0 ? "" : delta > 0 ? "▲" : "▼"} ${Math.abs(pct)}% ${t(
+                  "stats.vsLastWeek",
+                )}`}
+          </p>
+        </div>
       </section>
 
       <div className="mt-3 flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-50 px-4 py-3 dark:bg-emerald-500/10">

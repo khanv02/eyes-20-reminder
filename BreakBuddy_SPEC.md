@@ -157,7 +157,7 @@ Changes apply immediately (no Save button).
 
 ### 4.6 Stats (simple)
 
-Per day: number of reminders, number of Done clicks, total active time, completed Pomodoro cycles, and a consecutive-days streak of taking breaks. Show today's card and a 7-day bar chart.
+Per day: number of reminders, number of Done clicks, total active time, completed Pomodoro cycles, and a consecutive-days streak of taking breaks. Show today's card and a Monday–Sunday histogram of daily active time, with the daily average and a comparison against the previous week.
 
 ## 5. State Machine
 
