@@ -71,6 +71,7 @@
     "avgWeek": "Daily average",
     "vsLastWeek": "vs last week",
     "noLastWeek": "No data for last week",
+    "notEnoughLastWeek": "Too little data last week ({n} day) to compare",
     "streak": "Day streak",
     "streakDays": "{n} days in a row",
     "empty": "No records yet — your first break is coming.",

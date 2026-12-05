@@ -17,6 +17,7 @@ type Payload = {
   lastWeek: Day[];
   avgSecs: number;
   lastAvgSecs: number;
+  lastWeekDays: number;
   streak: number;
 };
 
@@ -49,8 +50,13 @@ export default function StatsView() {
   const max = Math.max(1, ...days.map((d) => d.activeSecs));
   const avg = data?.avgSecs ?? 0;
   const lastAvg = data?.lastAvgSecs ?? 0;
+  const lastDays = data?.lastWeekDays ?? 0;
   const delta = avg - lastAvg;
-  const pct = lastAvg > 0 ? Math.round((delta / lastAvg) * 100) : null;
+  // A percentage needs a real baseline. One or two recorded days is noise, not
+  // a trend, so say so instead of printing a three-digit number.
+  const MIN_DAYS = 3;
+  const comparable = lastDays >= MIN_DAYS && lastAvg > 0;
+  const pct = comparable ? Math.round((delta / lastAvg) * 100) : null;
   const hasData = days.some((d) => d.activeSecs > 0 || d.reminders > 0);
 
   return (
@@ -106,16 +112,18 @@ export default function StatsView() {
             <p className="text-base font-semibold tabular-nums">{duration(avg)}</p>
           </div>
           <p
-            className={`text-xs font-medium tabular-nums ${
-              delta > 0
-                ? "text-amber-600 dark:text-amber-400"
-                : delta < 0
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : "text-slate-500 dark:text-slate-400"
+            className={`max-w-[58%] text-right text-xs font-medium tabular-nums ${
+              pct === null
+                ? "text-slate-500 dark:text-slate-400"
+                : delta > 0
+                  ? "text-amber-600 dark:text-amber-400"
+                  : delta < 0
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-slate-500 dark:text-slate-400"
             }`}
           >
             {pct === null
-              ? t("stats.noLastWeek")
+              ? t("stats.notEnoughLastWeek", { n: lastDays })
               : `${delta === 0 ? "" : delta > 0 ? "▲" : "▼"} ${Math.abs(pct)}% ${t(
                   "stats.vsLastWeek",
                 )}`}
