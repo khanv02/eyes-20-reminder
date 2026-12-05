@@ -32,6 +32,8 @@ pub struct AppState {
     reminder: Mutex<Option<Reminder>>,
     tray_state: Mutex<&'static str>,
     tip: AtomicUsize,
+    /// Local calendar day the stats window was last told about.
+    last_day: Mutex<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -71,7 +73,20 @@ fn tick(app: &AppHandle) {
         (effects, engine.snapshot(), credited)
     };
     lock(&state.db).add_active_secs(credited);
-    if credited > 0 && snapshot.active_sec % 60 == 0 {
+
+    // Midnight rollover: the stats window must repaint even if nobody was at the
+    // keyboard, so yesterday's column becomes final and today starts at zero.
+    let today = chrono::Local::now().date_naive().to_string();
+    let day_changed = {
+        let mut last = lock(&state.last_day);
+        if *last == today {
+            false
+        } else {
+            *last = today;
+            true
+        }
+    };
+    if day_changed || (credited > 0 && snapshot.active_sec % 60 == 0) {
         let _ = app.emit("stats:changed", ());
     }
 
@@ -362,6 +377,7 @@ pub fn run() {
                 reminder: Mutex::new(None),
                 tray_state: Mutex::new("working"),
                 tip: AtomicUsize::new(0),
+                last_day: Mutex::new(chrono::Local::now().date_naive().to_string()),
             });
 
             tray::init(&handle, &settings.language)?;
