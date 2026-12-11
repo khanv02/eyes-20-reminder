@@ -8,7 +8,7 @@ import {
   sleepZzz,
   sparkleBurst,
   type FxInstance,
-} from "../pixelfx";
+} from "../lib/pixelfx";
 
 const SIZE = 64;
 

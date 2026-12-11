@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "./store";
-import Popup from "./popup/Popup";
-import SettingsView from "./settings/Settings";
-import StatsView from "./stats/Stats";
+import Popup from "./views/Popup";
+import SettingsView from "./views/Settings";
+import StatsView from "./views/Stats";
 
 export default function App() {
   const label = getCurrentWindow().label;

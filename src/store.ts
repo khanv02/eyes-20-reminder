@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { create } from "zustand";
-import { translate, type Lang } from "./i18n";
+import { translate, type Lang } from "./lib/i18n";
 
 export type PetAnchor = { xRatio: number; bottomOffset: number };
 

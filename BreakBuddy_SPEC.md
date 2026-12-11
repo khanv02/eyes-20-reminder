@@ -79,11 +79,10 @@ breakbuddy/
 │  ├─ tauri.conf.json
 │  └─ Cargo.toml
 ├─ src/
-│  ├─ popup/              # reminder card UI
-│  ├─ settings/
-│  ├─ stats/
+│  ├─ views/              # popup, settings, stats windows
+│  ├─ lib/i18n/           # en.json, vi.json
+│  ├─ lib/pixelfx/        # pixel VFX
 │  ├─ store.ts            # Zustand
-│  ├─ i18n/               # en.json, vi.json
 │  └─ main.tsx
 └─ package.json
 ```
@@ -123,7 +122,7 @@ Setting `companion` is `"roam"` (default), `"corner"`, or `"off"`.
 - Assets live as swappable 32×32 Mochi-style chibi pixel-art SVGs in `public/mascots/` (`idle.svg`, `idle2.svg`, `walk1.svg`, `walk2.svg`, `sleep.svg`, `sleep2.svg`, `happy.svg`, `remind.svg`, `remind2.svg`).
 - In `"roam"` mode, the pet sits and occasionally strolls along the bottom work-area edge (~3–6 s walk every ~25–45 s to keep average CPU near 0%); in `"corner"` mode, it stays in `popupCorner`.
 - Curls up / sleeps when manually paused, idle, or outside `workHours`; hides during fullscreen DND.
-- Clicking the pet stops any active walk (`pet_cat`), triggers a happy pose, `pixelfx` heart burst (`src/pixelfx/`), and a soft chime/purr (when `sound` is enabled); hovering reveals a countdown pill and a Settings gear button.
+- Clicking the pet stops any active walk (`pet_cat`), triggers a happy pose, `pixelfx` heart burst (`src/lib/pixelfx/`), and a soft chime/purr (when `sound` is enabled); hovering reveals a countdown pill and a Settings gear button.
 - Break reminders and sleeping also render lightweight `pixelfx` canvas effects (emerald sparkle burst on break, rising `Zzz` while sleeping) at 0% CPU when idle awake.
 
 ### 4.3 Pomodoro mode (optional)
@@ -319,7 +318,7 @@ Today summary cards (with break completion rate), 7-day bar chart (value labels,
 - **Size:** installer < ~15 MB with Tauri.
 - **Reliability:** correct after sleep/wake, timezone and system clock changes (monotonic clock).
 - **Privacy:** only OS idle seconds are read. No keylogging, no screenshots, no app/window titles, no network calls in v1. Data stays local.
-- **i18n:** all UI strings in `src/i18n/*.json`; English default, Vietnamese included.
+- **i18n:** all UI strings in `src/lib/i18n/*.json`; English default, Vietnamese included.
 - **Security:** minimal Tauri capabilities/permissions; no remote content loaded in webviews.
 
 ## 10. Implementation Plan (ordered tasks for agents)
