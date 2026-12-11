@@ -3,6 +3,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { translate, type Lang } from "./i18n";
 
+export type PetAnchor = { xRatio: number; bottomOffset: number };
+
 export type Settings = {
   mode: "reminder" | "pomodoro";
   workMinutes: number;
@@ -20,6 +22,7 @@ export type Settings = {
   workHours: { start: string; end: string } | null;
   doNotDisturbFullscreen: boolean;
   companion: "roam" | "corner" | "off";
+  petAnchor: PetAnchor | null;
 };
 
 export type Snapshot = {

@@ -170,6 +170,7 @@ fn sync_popup(app: &AppHandle, state: &AppState, settings: &Settings, snapshot: 
         &settings.popup_corner,
         allow_pet,
         can_roam,
+        settings.pet_anchor.as_ref(),
     ) {
         if let Some(reminder) = lock(&state.reminder).clone() {
             // Only announce a real transition into Card mode: the popup chimes on `timer:remind`.
@@ -395,6 +396,26 @@ async fn pet_cat(app: AppHandle) {
     windows::pause_walk(&app);
 }
 
+#[tauri::command]
+async fn drag_pet(app: AppHandle, dx: f64, dy: f64, start: bool) {
+    windows::drag_pet(&app, dx, dy, start);
+}
+
+#[tauri::command]
+async fn end_drag_pet(app: AppHandle, state: State<'_, AppState>) -> Result<Settings, ()> {
+    let anchor = windows::end_drag_pet(&app);
+    let next = {
+        let mut settings = lock(&state.settings);
+        if let Some(a) = anchor {
+            settings.pet_anchor = Some(a);
+            settings.save(&state.dir);
+        }
+        settings.clone()
+    };
+    let _ = app.emit("settings:changed", &next);
+    Ok(next)
+}
+
 fn apply_autostart(app: &AppHandle, enabled: bool) {
     use tauri_plugin_autostart::ManagerExt;
     let manager = app.autolaunch();
@@ -436,7 +457,9 @@ pub fn run() {
             get_reminder,
             open_settings,
             open_stats,
-            pet_cat
+            pet_cat,
+            drag_pet,
+            end_drag_pet
         ])
         .setup(|app| {
             use tauri_plugin_global_shortcut::GlobalShortcutExt;

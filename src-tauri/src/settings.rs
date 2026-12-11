@@ -26,6 +26,13 @@ pub struct WorkHours {
     pub end: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PetAnchor {
+    pub x_ratio: f64,
+    pub bottom_offset: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -46,6 +53,7 @@ pub struct Settings {
     pub work_hours: Option<WorkHours>,
     pub do_not_disturb_fullscreen: bool,
     pub companion: String,
+    pub pet_anchor: Option<PetAnchor>,
 }
 
 impl Default for Settings {
@@ -67,6 +75,7 @@ impl Default for Settings {
             work_hours: None,
             do_not_disturb_fullscreen: true,
             companion: "roam".into(),
+            pet_anchor: None,
         }
     }
 }
@@ -209,5 +218,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(loaded.work_minutes, 35);
         assert_eq!(loaded.companion, "roam");
+    }
+
+    #[test]
+    fn patch_sets_and_resets_pet_anchor() {
+        let mut s = Settings::default();
+        assert_eq!(s.pet_anchor, None);
+        s.apply_patch(serde_json::json!({
+            "petAnchor": { "xRatio": 0.42, "bottomOffset": 48.0 }
+        }));
+        assert_eq!(
+            s.pet_anchor,
+            Some(PetAnchor { x_ratio: 0.42, bottom_offset: 48.0 })
+        );
+        s.apply_patch(serde_json::json!({ "petAnchor": null }));
+        assert_eq!(s.pet_anchor, None);
     }
 }

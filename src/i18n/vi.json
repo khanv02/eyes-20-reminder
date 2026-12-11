@@ -18,7 +18,7 @@
     "cycle": "Vòng {n}/{total}"
   },
   "pet": {
-    "petHint": "Bấm để vuốt ve mèo nhắc nghỉ",
+    "petHint": "Bấm để vuốt ve · Kéo để di chuyển",
     "settings": "Mở cài đặt",
     "sleeping": "Đang nghỉ"
   },
@@ -46,7 +46,10 @@
     "companionRoam": "Đi dạo",
     "companionCorner": "Cố định góc",
     "companionOff": "Tắt",
-    "companionHint": "Ngồi ở mép dưới màn hình, ngủ khi tạm dừng và nhắc bạn nghỉ mắt khi tới giờ.",
+    "companionHint": "Kéo mèo tới bất kỳ vị trí nào trên màn hình, bấm để vuốt ve hoặc đặt lại bên dưới.",
+    "resetPosition": "Đặt lại vị trí",
+    "positionCustom": "Tuỳ chỉnh (cao {px}px)",
+    "positionDefault": "Mép dưới",
     "autostart": "Khởi động cùng máy",
     "workHours": "Chỉ nhắc trong giờ làm việc",
     "start": "Bắt đầu",

@@ -131,6 +131,26 @@ export default function SettingsView() {
               <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
                 {t("settings.companionHint")}
               </p>
+              {settings.companion !== "off" && (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/80 px-2.5 py-1.5 text-[12px] dark:border-slate-700/70 dark:bg-slate-800/60">
+                  <span className="text-slate-600 tabular-nums dark:text-slate-300">
+                    {settings.petAnchor
+                      ? t("settings.positionCustom", {
+                          px: Math.round(settings.petAnchor.bottomOffset),
+                        })
+                      : t("settings.positionDefault")}
+                  </span>
+                  {settings.petAnchor && (
+                    <button
+                      type="button"
+                      onClick={() => set({ petAnchor: null })}
+                      className="cursor-pointer rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-emerald-700 transition hover:border-emerald-400 dark:border-slate-600 dark:bg-slate-700 dark:text-emerald-300"
+                    >
+                      {t("settings.resetPosition")}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <SwitchRow
               label={t("settings.autostart")}
@@ -267,7 +287,12 @@ export default function SettingsView() {
             <Row label={t("settings.corner")}>
               <CornerPicker
                 value={settings.popupCorner}
-                onChange={(popupCorner) => set({ popupCorner })}
+                onChange={(popupCorner) =>
+                  set({
+                    popupCorner,
+                    ...(settings.companion === "corner" ? { petAnchor: null } : {}),
+                  })
+                }
                 labels={{
                   "top-left": t("settings.topLeft"),
                   "top-right": t("settings.topRight"),

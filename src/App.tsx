@@ -10,7 +10,10 @@ export default function App() {
   const settings = useStore((s) => s.settings);
   const init = useStore((s) => s.init);
 
-  useEffect(() => init(label), [init, label]);
+  useEffect(() => {
+    document.documentElement.classList.toggle("popup-window", label === "popup");
+    return init(label);
+  }, [init, label]);
 
   useEffect(() => {
     const theme = settings?.theme ?? "system";

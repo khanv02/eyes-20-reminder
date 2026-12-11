@@ -1,6 +1,7 @@
 //! Window management: one no-focus companion/reminder window (compact pixel
 //! pet or expanded speech-bubble card) plus the settings and stats windows.
 
+use crate::settings::PetAnchor;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
@@ -39,6 +40,8 @@ struct PetWalk {
 struct PopupController {
     mode: PopupMode,
     walking: bool,
+    dragging: bool,
+    drag_origin: Option<(i32, i32)>,
     walk_gen: u64,
     dir: i8,
     pet_x: Option<i32>,
@@ -46,6 +49,7 @@ struct PopupController {
     next_walk_at: Instant,
     last_companion: String,
     last_corner: String,
+    last_anchor: Option<PetAnchor>,
     rng: u64,
     opening: HashSet<String>,
 }
@@ -55,6 +59,8 @@ impl PopupController {
         Self {
             mode: PopupMode::Hidden,
             walking: false,
+            dragging: false,
+            drag_origin: None,
             walk_gen: 0,
             dir: 1,
             pet_x: None,
@@ -63,6 +69,7 @@ impl PopupController {
             next_walk_at: Instant::now() + Duration::from_secs(8),
             last_companion: String::new(),
             last_corner: String::new(),
+            last_anchor: None,
             rng: 0x9E37_79B9_7F4A_7C15,
             opening: HashSet::new(),
         }
@@ -101,6 +108,7 @@ pub fn sync_companion(
     corner: &str,
     allow_pet: bool,
     can_roam: bool,
+    anchor: Option<&PetAnchor>,
 ) -> bool {
     let norm_companion = match companion {
         "off" => "off",
@@ -111,21 +119,28 @@ pub fn sync_companion(
     if show_card {
         let Some(win) = ensure_popup(app) else { return false };
         let visible = window_visible(&win);
-        let (stop_dir, pet_x) = {
+        let (stop_dir, pet_x, pet_y) = {
             let mut ctrl = lock_ctrl();
             if ctrl.mode == PopupMode::Card && visible {
                 return false;
             }
+            ctrl.dragging = false;
+            ctrl.drag_origin = None;
             let stop_dir = cancel_walk(&mut ctrl);
-            (stop_dir, ctrl.pet_x)
+            (stop_dir, ctrl.pet_x, ctrl.pet_y)
         };
         if let Some(dir) = stop_dir {
             emit_walk(app, false, dir);
         }
 
         let _ = win.set_size(LogicalSize::new(CARD_W, CARD_H));
-        if let Some(monitor) = target_monitor(app) {
-            let (x, y) = card_position(&monitor, corner, norm_companion, pet_x);
+        let monitor = if norm_companion == "off" {
+            target_monitor(app)
+        } else {
+            pet_monitor(app, pet_x, pet_y)
+        };
+        if let Some(monitor) = monitor {
+            let (x, y) = card_position(&monitor, corner, norm_companion, pet_x, anchor);
             let _ = win.set_position(PhysicalPosition::new(x, y));
         }
         let _ = win.set_always_on_top(true);
@@ -141,20 +156,31 @@ pub fn sync_companion(
         return false;
     }
 
+    if lock_ctrl().dragging {
+        return false;
+    }
+
     let Some(win) = ensure_popup(app) else { return false };
     let visible = window_visible(&win);
     let mut ctrl = lock_ctrl();
     let need_layout = ctrl.mode != PopupMode::Pet
         || !visible
         || ctrl.last_companion != norm_companion
+        || ctrl.last_anchor.as_ref() != anchor
         || (norm_companion == "corner" && ctrl.last_corner != corner);
 
     if need_layout {
         let stop_dir = cancel_walk(&mut ctrl);
+        // Clear saved coordinates when the user resets to default bottom position.
+        if anchor.is_none() && ctrl.last_anchor.is_some() {
+            ctrl.pet_x = None;
+            ctrl.pet_y = None;
+        }
         let saved_x = ctrl.pet_x;
         let saved_y = ctrl.pet_y;
         ctrl.last_companion = norm_companion.to_string();
         ctrl.last_corner = corner.to_string();
+        ctrl.last_anchor = anchor.cloned();
         drop(ctrl);
 
         if let Some(dir) = stop_dir {
@@ -163,13 +189,13 @@ pub fn sync_companion(
 
         let _ = win.set_size(LogicalSize::new(PET_W, PET_H));
         let mut placed = None;
-        let monitor = if norm_companion == "roam" {
+        let monitor = if norm_companion == "roam" || anchor.is_some() {
             pet_monitor(app, saved_x, saved_y)
         } else {
             target_monitor(app)
         };
         if let Some(monitor) = monitor {
-            let (x, y) = pet_position(&monitor, corner, norm_companion, saved_x);
+            let (x, y) = pet_position(&monitor, corner, norm_companion, saved_x, anchor);
             let _ = win.set_position(PhysicalPosition::new(x, y));
             placed = Some((x, y));
         }
@@ -193,7 +219,7 @@ pub fn sync_companion(
                 emit_walk(app, false, dir);
             }
         } else if !ctrl.walking && Instant::now() >= ctrl.next_walk_at {
-            maybe_start_walk(app, ctrl);
+            maybe_start_walk(app, ctrl, anchor);
         }
     } else {
         let stop_dir = cancel_walk(&mut ctrl);
@@ -232,6 +258,8 @@ pub fn pause_walk(app: &AppHandle) {
 pub fn hide_popup(app: &AppHandle) {
     let stop_dir = {
         let mut ctrl = lock_ctrl();
+        ctrl.dragging = false;
+        ctrl.drag_origin = None;
         let dir = cancel_walk(&mut ctrl);
         ctrl.mode = PopupMode::Hidden;
         dir
@@ -267,16 +295,15 @@ fn cancel_walk(ctrl: &mut PopupController) -> Option<i8> {
     }
 }
 
-fn maybe_start_walk(app: &AppHandle, mut ctrl: std::sync::MutexGuard<'static, PopupController>) {
+fn maybe_start_walk(
+    app: &AppHandle,
+    mut ctrl: std::sync::MutexGuard<'static, PopupController>,
+    anchor: Option<&PetAnchor>,
+) {
     let Some(monitor) = pet_monitor(app, ctrl.pet_x, ctrl.pet_y) else { return };
     let scale = monitor.scale_factor();
-    let area = monitor.work_area();
-    let w = (PET_W * scale).round() as i32;
-    let h = (PET_H * scale).round() as i32;
-    let margin = (MARGIN * scale).round() as i32;
-    let left = area.position.x + margin;
-    let right = (area.position.x + area.size.width as i32 - w - margin).max(left);
-    let y = area.position.y + area.size.height as i32 - h - (PET_EDGE_MARGIN * scale).round() as i32;
+    let (left, top, right, bottom, _) = bounds(&monitor, PET_W, PET_H, PET_EDGE_MARGIN);
+    let y = anchor.map_or(bottom, |a| anchor_y(top, bottom, a.bottom_offset, scale));
 
     let cur_x = ctrl.pet_x.unwrap_or(right).clamp(left, right);
     let min_step = (120.0 * scale).round() as i32;
@@ -374,6 +401,87 @@ fn maybe_start_walk(app: &AppHandle, mut ctrl: std::sync::MutexGuard<'static, Po
     });
 }
 
+/// Moves the compact pet window smoothly while the user drags it without stealing focus.
+pub fn drag_pet(app: &AppHandle, dx: f64, dy: f64, start: bool) {
+    let Some(win) = app.get_webview_window(POPUP_LABEL) else { return };
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let need_outer = {
+        let ctrl = lock_ctrl();
+        if ctrl.mode != PopupMode::Pet || (!start && !ctrl.dragging) {
+            return;
+        }
+        start && (ctrl.pet_x.is_none() || ctrl.pet_y.is_none())
+    };
+    let fallback_pos = if need_outer {
+        win.outer_position().ok().map(|p| (p.x, p.y))
+    } else {
+        None
+    };
+
+    let (stop_dir, origin) = {
+        let mut ctrl = lock_ctrl();
+        if ctrl.mode != PopupMode::Pet || (!start && !ctrl.dragging) {
+            return;
+        }
+        let stop_dir = cancel_walk(&mut ctrl);
+        if start {
+            ctrl.dragging = true;
+            let orig = ctrl
+                .pet_x
+                .zip(ctrl.pet_y)
+                .or(fallback_pos)
+                .unwrap_or((0, 0));
+            ctrl.drag_origin = Some(orig);
+        }
+        (stop_dir, ctrl.drag_origin.unwrap_or((0, 0)))
+    };
+
+    if let Some(dir) = stop_dir {
+        emit_walk(app, false, dir);
+    }
+
+    let raw_x = origin.0 + (dx * scale).round() as i32;
+    let raw_y = origin.1 + (dy * scale).round() as i32;
+    let center_x = f64::from(raw_x) + PET_W * scale * 0.5;
+    let center_y = f64::from(raw_y) + PET_H * scale * 0.5;
+    let monitor = app
+        .monitor_from_point(center_x, center_y)
+        .ok()
+        .flatten()
+        .or_else(|| pet_monitor(app, Some(origin.0), Some(origin.1)));
+
+    let (nx, ny) = if let Some(monitor) = monitor {
+        let (left, top, right, bottom, _) = bounds(&monitor, PET_W, PET_H, PET_EDGE_MARGIN);
+        (raw_x.clamp(left, right), raw_y.clamp(top, bottom))
+    } else {
+        (raw_x, raw_y)
+    };
+
+    {
+        let mut ctrl = lock_ctrl();
+        ctrl.pet_x = Some(nx);
+        ctrl.pet_y = Some(ny);
+    }
+    let _ = win.set_position(PhysicalPosition::new(nx, ny));
+}
+
+/// Finalizes a user drag and returns the clamped relative `PetAnchor` to persist.
+pub fn end_drag_pet(app: &AppHandle) -> Option<PetAnchor> {
+    let (pet_x, pet_y) = {
+        let mut ctrl = lock_ctrl();
+        ctrl.dragging = false;
+        ctrl.drag_origin = None;
+        ctrl.next_walk_at = Instant::now() + ctrl.next_pause();
+        (ctrl.pet_x, ctrl.pet_y)
+    };
+    let (px, py) = pet_x.zip(pet_y)?;
+    let monitor = pet_monitor(app, Some(px), Some(py))?;
+    let (left, _, right, bottom, _) = bounds(&monitor, PET_W, PET_H, PET_EDGE_MARGIN);
+    let anchor = anchor_from_coords(px, py, left, right, bottom, monitor.scale_factor());
+    lock_ctrl().last_anchor = Some(anchor.clone());
+    Some(anchor)
+}
+
 fn ensure_popup(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(win) = app.get_webview_window(POPUP_LABEL) {
         return Some(win);
@@ -425,32 +533,88 @@ fn corner_coords(corner: &str, left: i32, top: i32, right: i32, bottom: i32) -> 
     (x, y)
 }
 
-fn pet_position(monitor: &Monitor, corner: &str, companion: &str, saved_x: Option<i32>) -> (i32, i32) {
+fn anchor_y(top: i32, bottom: i32, bottom_offset: f64, scale: f64) -> i32 {
+    (bottom - (bottom_offset.max(0.0) * scale).round() as i32).clamp(top, bottom)
+}
+
+fn anchor_x(left: i32, right: i32, x_ratio: f64) -> i32 {
+    if right <= left {
+        return left;
+    }
+    (f64::from(left) + f64::from(right - left) * x_ratio.clamp(0.0, 1.0)).round() as i32
+}
+
+fn anchor_from_coords(
+    x: i32,
+    y: i32,
+    left: i32,
+    right: i32,
+    bottom: i32,
+    scale: f64,
+) -> PetAnchor {
+    let x_ratio = if right <= left {
+        0.0
+    } else {
+        (f64::from(x - left) / f64::from(right - left)).clamp(0.0, 1.0)
+    };
+    let bottom_offset = (f64::from((bottom - y).max(0)) / scale.max(0.5)).round();
+    PetAnchor {
+        x_ratio,
+        bottom_offset,
+    }
+}
+
+fn pet_position(
+    monitor: &Monitor,
+    corner: &str,
+    companion: &str,
+    saved_x: Option<i32>,
+    anchor: Option<&PetAnchor>,
+) -> (i32, i32) {
     let (left, top, right, bottom, _) = bounds(monitor, PET_W, PET_H, PET_EDGE_MARGIN);
+    let y = anchor.map_or(bottom, |a| anchor_y(top, bottom, a.bottom_offset, monitor.scale_factor()));
     if companion == "corner" {
-        return corner_coords(corner, left, top, right, bottom);
+        return match anchor {
+            Some(a) => (anchor_x(left, right, a.x_ratio), y),
+            None => corner_coords(corner, left, top, right, bottom),
+        };
     }
     let area = monitor.work_area();
     let x = saved_x
         .filter(|&px| px >= area.position.x && px <= area.position.x + area.size.width as i32)
         .map(|px| px.clamp(left, right))
+        .or_else(|| anchor.map(|a| anchor_x(left, right, a.x_ratio)))
         .unwrap_or_else(|| corner_coords(corner, left, top, right, bottom).0);
-    (x, bottom)
+    (x, y)
 }
 
 fn clamp_card_x(pet_x: i32, pet_w: i32, card_w: i32, left: i32, right: i32) -> i32 {
     (pet_x + pet_w / 2 - card_w / 2).clamp(left, right)
 }
 
-fn card_position(monitor: &Monitor, corner: &str, companion: &str, pet_x: Option<i32>) -> (i32, i32) {
+fn card_position(
+    monitor: &Monitor,
+    corner: &str,
+    companion: &str,
+    pet_x: Option<i32>,
+    anchor: Option<&PetAnchor>,
+) -> (i32, i32) {
     let (left, top, right, bottom, card_w) = bounds(monitor, CARD_W, CARD_H, PET_EDGE_MARGIN);
-    if companion == "roam" {
+    let scale = monitor.scale_factor();
+    let y = anchor.map_or(bottom, |a| anchor_y(top, bottom, a.bottom_offset, scale));
+    if companion == "roam" || anchor.is_some() {
         if let Some(px) = pet_x {
             let area = monitor.work_area();
             if px >= area.position.x && px <= area.position.x + area.size.width as i32 {
-                let pet_w = (PET_W * monitor.scale_factor()).round() as i32;
-                return (clamp_card_x(px, pet_w, card_w, left, right), bottom);
+                let pet_w = (PET_W * scale).round() as i32;
+                return (clamp_card_x(px, pet_w, card_w, left, right), y);
             }
+        }
+        if let Some(a) = anchor {
+            let pet_w = (PET_W * scale).round() as i32;
+            let (p_left, _, p_right, _, _) = bounds(monitor, PET_W, PET_H, PET_EDGE_MARGIN);
+            let px = anchor_x(p_left, p_right, a.x_ratio);
+            return (clamp_card_x(px, pet_w, card_w, left, right), y);
         }
     }
     corner_coords(corner, left, top, right, bottom)
@@ -566,7 +730,7 @@ pub fn open_stats(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_card_x, corner_coords};
+    use super::{anchor_from_coords, anchor_x, anchor_y, clamp_card_x, corner_coords};
 
     #[test]
     fn card_centers_over_pet_and_clamps_including_negative_monitors() {
@@ -587,5 +751,21 @@ mod tests {
         assert_eq!(corner_coords("top-right", 16, 16, 1584, 800), (1584, 16));
         assert_eq!(corner_coords("bottom-left", 16, 16, 1584, 800), (16, 800));
         assert_eq!(corner_coords("bottom-right", 16, 16, 1584, 800), (1584, 800));
+    }
+
+    #[test]
+    fn anchor_round_trip_and_clamping_work_across_dpi() {
+        // 1.0x DPI flush bottom and raised
+        let a = anchor_from_coords(880, 880, 16, 1740, 928, 1.0);
+        assert_eq!(a.bottom_offset, 48.0);
+        assert_eq!(anchor_x(16, 1740, a.x_ratio), 880);
+        assert_eq!(anchor_y(16, 928, a.bottom_offset, 1.0), 880);
+
+        // 1.5x DPI conversion & top clamping
+        let b = anchor_from_coords(-950, 1100, -1900, -200, 1175, 1.5);
+        assert_eq!(b.bottom_offset, 50.0);
+        assert_eq!(anchor_x(-1900, -200, b.x_ratio), -950);
+        assert_eq!(anchor_y(24, 1175, b.bottom_offset, 1.5), 1100);
+        assert_eq!(anchor_y(24, 1175, 9999.0, 1.5), 24);
     }
 }

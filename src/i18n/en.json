@@ -18,7 +18,7 @@
     "cycle": "Cycle {n}/{total}"
   },
   "pet": {
-    "petHint": "Click to pet your break buddy",
+    "petHint": "Click to pet · Drag to move",
     "settings": "Open settings",
     "sleeping": "Resting"
   },
@@ -46,7 +46,10 @@
     "companionRoam": "Stroll",
     "companionCorner": "Corner",
     "companionOff": "Off",
-    "companionHint": "Sits along the bottom edge, curls up when paused, and tells you when to rest.",
+    "companionHint": "Drag anywhere on screen to adjust height, click to pet, or reset below.",
+    "resetPosition": "Reset position",
+    "positionCustom": "Custom ({px}px up)",
+    "positionDefault": "Bottom edge",
     "autostart": "Launch at login",
     "workHours": "Only remind during work hours",
     "start": "Start",

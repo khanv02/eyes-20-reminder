@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { mmss, useStore, type Reminder } from "../store";
 import PixelFxOverlay from "./PixelFxOverlay";
 
@@ -45,7 +45,17 @@ export default function Popup() {
   const petTimer = useRef<number | null>(null);
   const wasCard = useRef(false);
   const wasWalking = useRef(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+    pendingDx: number;
+    pendingDy: number;
+  } | null>(null);
+  const dragRafRef = useRef<number | null>(null);
 
+  const [dragging, setDragging] = useState(false);
   const [petted, setPetted] = useState(false);
   const [meow, setMeow] = useState<string | null>(null);
   const [petCount, setPetCount] = useState(0);
@@ -83,7 +93,7 @@ export default function Popup() {
   }, [isCard, reminder, nudges, settings]);
 
   useEffect(() => {
-    if (petted || sleeping || isCard) {
+    if (petted || dragging || sleeping || isCard) {
       wasWalking.current = false;
       setWalkPhase("idle");
       setWalkFrame(0);
@@ -156,6 +166,7 @@ export default function Popup() {
   useEffect(() => {
     return () => {
       if (petTimer.current !== null) window.clearTimeout(petTimer.current);
+      if (dragRafRef.current !== null) window.cancelAnimationFrame(dragRafRef.current);
     };
   }, []);
 
@@ -170,6 +181,69 @@ export default function Popup() {
       setPetted(false);
       setMeow(null);
     }, 1800);
+  };
+
+  const onPetPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.screenX,
+      startY: e.screenY,
+      moved: false,
+      pendingDx: 0,
+      pendingDy: 0,
+    };
+  };
+
+  const onPetPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dx = e.screenX - d.startX;
+    const dy = e.screenY - d.startY;
+    if (!d.moved) {
+      if (Math.hypot(dx, dy) < 5) return;
+      d.moved = true;
+      setDragging(true);
+      void invoke("drag_pet", { dx, dy, start: true });
+      return;
+    }
+    d.pendingDx = dx;
+    d.pendingDy = dy;
+    if (dragRafRef.current === null) {
+      dragRafRef.current = window.requestAnimationFrame(() => {
+        dragRafRef.current = null;
+        const cur = dragRef.current;
+        if (cur && cur.moved) {
+          void invoke("drag_pet", { dx: cur.pendingDx, dy: cur.pendingDy, start: false });
+        }
+      });
+    }
+  };
+
+  const finishPetPointer = (e: PointerEvent<HTMLButtonElement>, cancelled: boolean) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    if (dragRafRef.current !== null) {
+      window.cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Capture may already be released by the platform.
+    }
+    if (d.moved) {
+      setDragging(false);
+      const dx = e.screenX - d.startX;
+      const dy = e.screenY - d.startY;
+      void invoke("drag_pet", { dx, dy, start: false }).then(() => invoke("end_drag_pet"));
+    } else if (!cancelled) {
+      petCat();
+    }
   };
 
   const done = () => invoke("complete_break");
@@ -187,27 +261,31 @@ export default function Popup() {
 
   const petSprite = petted
     ? "/mascots/happy.svg"
-    : sleeping
-      ? sleepFrame === 0
-        ? "/mascots/sleep.svg"
-        : "/mascots/sleep2.svg"
-      : walkPhase === "walking"
-        ? `/mascots/walk${walkFrame + 1}.svg`
-        : walkPhase === "standing" || walkPhase === "sitting"
-          ? "/mascots/stand.svg"
-          : blinking
-            ? "/mascots/idle2.svg"
-            : "/mascots/idle.svg";
+    : dragging
+      ? "/mascots/idle.svg"
+      : sleeping
+        ? sleepFrame === 0
+          ? "/mascots/sleep.svg"
+          : "/mascots/sleep2.svg"
+        : walkPhase === "walking"
+          ? `/mascots/walk${walkFrame + 1}.svg`
+          : walkPhase === "standing" || walkPhase === "sitting"
+            ? "/mascots/stand.svg"
+            : blinking
+              ? "/mascots/idle2.svg"
+              : "/mascots/idle.svg";
 
   const petMotion = petted
     ? "animate-[cat-sit_0.18s_ease-out]"
-    : walkPhase === "standing"
-      ? "animate-[cat-stand_0.18s_ease-out]"
-      : walkPhase === "walking"
-        ? ""
-        : walkPhase === "sitting"
-          ? "animate-[cat-sit_0.16s_ease-out]"
-          : "";
+    : dragging
+      ? ""
+      : walkPhase === "standing"
+        ? "animate-[cat-stand_0.18s_ease-out]"
+        : walkPhase === "walking"
+          ? ""
+          : walkPhase === "sitting"
+            ? "animate-[cat-sit_0.16s_ease-out]"
+            : "";
 
   const cardSprite = petted
     ? "/mascots/happy.svg"
@@ -228,7 +306,7 @@ export default function Popup() {
     <>
       <audio ref={audio} src="/chime.wav" preload="auto" />
       {!isCard ? (
-        <div className="group flex h-screen w-screen select-none flex-col items-center justify-end pb-0">
+        <div className="group flex h-screen w-screen select-none flex-col items-center justify-end overflow-hidden pb-0">
           <div className="mb-1 flex h-8 items-end justify-center">
             {meow ? (
               <div className="pixel-bubble relative animate-[meow-pop_0.18s_ease-out] px-2.5 py-1 text-[11px] font-bold leading-none whitespace-nowrap text-slate-800 dark:text-emerald-100">
@@ -250,7 +328,7 @@ export default function Popup() {
                 </svg>
               </div>
             ) : (
-              <div className="flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-slate-700 opacity-0 shadow-sm ring-1 ring-emerald-500/25 backdrop-blur transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100 dark:bg-slate-900/90 dark:text-slate-200 dark:ring-emerald-400/25">
+              <div className="pixel-bubble flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-bold text-slate-800 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100 dark:text-emerald-100">
                 <span className="tabular-nums">
                   {sleeping ? t("pet.sleeping") : mmss(snapshot?.remainingSec ?? 0)}
                 </span>
@@ -262,11 +340,9 @@ export default function Popup() {
                   }}
                   aria-label={t("pet.settings")}
                   title={t("pet.settings")}
-                  className="grid size-4 place-items-center rounded-full text-slate-500 transition hover:bg-emerald-500/15 hover:text-emerald-700 dark:text-slate-400 dark:hover:text-emerald-300"
+                  className="grid size-4 cursor-pointer place-items-center text-slate-600 transition hover:text-emerald-600 dark:text-emerald-300 dark:hover:text-emerald-200"
                 >
-                  <svg viewBox="0 0 16 16" fill="currentColor" className="size-3">
-                    <path d="M9.4 1.5h-2.8l-.4 1.7a5 5 0 0 0-1.2.7l-1.6-.6-1.4 2.4 1.2 1.2a5 5 0 0 0 0 1.4l-1.2 1.2 1.4 2.4 1.6-.6c.4.3.8.5 1.2.7l.4 1.7h2.8l.4-1.7c.4-.2.8-.4 1.2-.7l1.6.6 1.4-2.4-1.2-1.2a5 5 0 0 0 0-1.4l1.2-1.2-1.4-2.4-1.6.6a5 5 0 0 0-1.2-.7l-.4-1.7ZM8 10.2a2.2 2.2 0 1 1 0-4.4 2.2 2.2 0 0 1 0 4.4Z" />
-                  </svg>
+                  <PixelGearIcon />
                 </button>
               </div>
             )}
@@ -274,14 +350,25 @@ export default function Popup() {
 
           <button
             type="button"
-            onClick={petCat}
+            onPointerDown={onPetPointerDown}
+            onPointerMove={onPetPointerMove}
+            onPointerUp={(e) => finishPetPointer(e, false)}
+            onPointerCancel={(e) => finishPetPointer(e, true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                petCat();
+              }
+            }}
             title={t("pet.petHint")}
-            className="relative grid cursor-pointer place-items-center px-1 pt-1 pb-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            className={`relative grid touch-none place-items-center px-1 pt-1 pb-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+              dragging ? "cursor-grabbing" : "cursor-grab"
+            }`}
           >
             <PixelFxOverlay
               petCount={petCount}
               remindCount={remindCount}
-              sleeping={sleeping && !petted}
+              sleeping={sleeping && !petted && !dragging}
             />
             <span
               className={`block transition-transform duration-150 ${
@@ -300,7 +387,7 @@ export default function Popup() {
           </button>
         </div>
       ) : (
-        <div className="flex h-screen w-screen select-none flex-col items-center justify-end px-2.5 pb-0">
+        <div className="flex h-screen w-screen select-none flex-col items-center justify-end overflow-hidden px-2.5 pb-0">
           <div
             key={nudges}
             className={`relative w-full ${
@@ -421,6 +508,23 @@ export default function Popup() {
         </div>
       )}
     </>
+  );
+}
+
+function PixelGearIcon() {
+  return (
+    <svg viewBox="0 0 11 11" shapeRendering="crispEdges" className="size-3 shrink-0" fill="currentColor">
+      <rect x="4" y="0" width="3" height="2" />
+      <rect x="4" y="9" width="3" height="2" />
+      <rect x="0" y="4" width="2" height="3" />
+      <rect x="9" y="4" width="2" height="3" />
+      <rect x="2" y="1" width="1" height="2" />
+      <rect x="8" y="1" width="1" height="2" />
+      <rect x="2" y="8" width="1" height="2" />
+      <rect x="8" y="8" width="1" height="2" />
+      <rect x="2" y="2" width="7" height="7" />
+      <rect x="4" y="4" width="3" height="3" className="fill-white dark:fill-slate-900" />
+    </svg>
   );
 }
 
@@ -556,32 +660,22 @@ function PixelTipIcon({ kind, tip }: { kind: Reminder["kind"]; tip?: string }) {
 }
 
 function Ring({ progress, label }: { progress: number; label: string }) {
-  const radius = 15;
-  const circumference = 2 * Math.PI * radius;
+  const filled = Math.round(Math.max(0, Math.min(1, progress)) * 6);
   return (
-    <div className="relative grid size-10 shrink-0 place-items-center">
-      <svg viewBox="0 0 38 38" className="absolute inset-0 -rotate-90">
-        <circle
-          cx="19"
-          cy="19"
-          r={radius}
-          fill="none"
-          strokeWidth="3.5"
-          className="stroke-emerald-100 dark:stroke-emerald-500/20"
-        />
-        <circle
-          cx="19"
-          cy="19"
-          r={radius}
-          fill="none"
-          strokeWidth="3.5"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - progress)}
-          className="stroke-emerald-500 transition-[stroke-dashoffset] duration-500"
-        />
-      </svg>
-      <span className="text-[9.5px] font-semibold tabular-nums">{label}</span>
+    <div className="flex shrink-0 flex-col items-end gap-0.5">
+      <span className="text-[10px] font-bold leading-none tabular-nums text-slate-700 dark:text-emerald-200">
+        {label}
+      </span>
+      <div className="flex gap-0.5 border border-[#2b1e16]/60 bg-slate-100 p-0.5 dark:border-emerald-400/50 dark:bg-slate-800">
+        {Array.from({ length: 6 }, (_, i) => (
+          <span
+            key={i}
+            className={`h-1.5 w-1.5 ${
+              i < filled ? "bg-emerald-500" : "bg-slate-200 dark:bg-slate-700"
+            }`}
+          />
+        ))}
+      </div>
     </div>
   );
 }

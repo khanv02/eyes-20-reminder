@@ -194,7 +194,7 @@ should be on screen.
 | Rust → UI | `stats:changed` | — (stats window reloads) |
 | UI → Rust | `complete_break` (primary: starts the break when prompted, otherwise Done), `snooze`, `pause`, `resume_timer` | see spec §6 |
 | UI → Rust | `get_settings`, `update_settings`, `get_stats`, `get_snapshot`, `get_reminder` | — |
-| UI → Rust | `open_settings`, `open_stats`, `pet_cat` | — |
+| UI → Rust | `open_settings`, `open_stats`, `pet_cat`, `drag_pet`, `end_drag_pet` | — |
 
 #### Keyboard shortcut
 
@@ -229,6 +229,7 @@ are merged with defaults, so an older or hand-edited file keeps working.
 | `workHours` | `null` | `{start:"09:00", end:"18:00"}`; reminders only inside |
 | `doNotDisturbFullscreen` | `true` | Defer reminders while a fullscreen app is active |
 | `companion` | `"roam"` | `"roam"`, `"corner"`, or `"off"` desktop pixel cat |
+| `petAnchor` | `null` | `{xRatio, bottomOffset}` custom dragged screen perch |
 
 ### Data and privacy
 
@@ -479,7 +480,7 @@ nên chỉ có một nguồn sự thật cho những gì hiển thị trên màn
 | Rust → UI | `stats:changed` | — (cửa sổ thống kê tải lại) |
 | UI → Rust | `complete_break` (hành động chính: bắt đầu nghỉ khi được nhắc, ngược lại là Đã nghỉ), `snooze`, `pause`, `resume_timer` | xem đặc tả §6 |
 | UI → Rust | `get_settings`, `update_settings`, `get_stats`, `get_snapshot`, `get_reminder` | — |
-| UI → Rust | `open_settings`, `open_stats`, `pet_cat` | — |
+| UI → Rust | `open_settings`, `open_stats`, `pet_cat`, `drag_pet`, `end_drag_pet` | — |
 
 #### Phím tắt
 
@@ -513,6 +514,7 @@ gộp với giá trị mặc định, nên tệp cũ hoặc sửa tay vẫn dùn
 | `workHours` | `null` | `{start:"09:00", end:"18:00"}`; chỉ nhắc trong khoảng này |
 | `doNotDisturbFullscreen` | `true` | Hoãn nhắc khi ứng dụng toàn màn hình đang bật |
 | `companion` | `"roam"` | `"roam"`, `"corner"`, hoặc `"off"` cho mèo pixel trên màn hình |
+| `petAnchor` | `null` | `{xRatio, bottomOffset}` vị trí mèo tự kéo trên màn hình |
 
 ### Dữ liệu và quyền riêng tư
 

@@ -9,6 +9,18 @@ body,
   margin: 0;
 }
 
+/* Transparent companion/card window must never render WebView2 scrollbars. */
+html.popup-window,
+html.popup-window body,
+html.popup-window #root {
+  overflow: hidden;
+  scrollbar-width: none;
+}
+
+html.popup-window ::-webkit-scrollbar {
+  display: none;
+}
+
 body {
   background: transparent;
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
