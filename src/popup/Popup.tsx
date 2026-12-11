@@ -207,9 +207,7 @@ export default function Popup() {
         ? ""
         : walkPhase === "sitting"
           ? "animate-[cat-sit_0.16s_ease-out]"
-          : !sleeping
-            ? "animate-[pet-bob_2.8s_ease-in-out_infinite]"
-            : "";
+          : "";
 
   const cardSprite = petted
     ? "/mascots/happy.svg"
@@ -230,7 +228,7 @@ export default function Popup() {
     <>
       <audio ref={audio} src="/chime.wav" preload="auto" />
       {!isCard ? (
-        <div className="group flex h-screen w-screen select-none flex-col items-center justify-end pb-1">
+        <div className="group flex h-screen w-screen select-none flex-col items-center justify-end pb-0">
           <div className="mb-1 flex h-8 items-end justify-center">
             {meow ? (
               <div className="pixel-bubble relative animate-[meow-pop_0.18s_ease-out] px-2.5 py-1 text-[11px] font-bold leading-none whitespace-nowrap text-slate-800 dark:text-emerald-100">
@@ -278,7 +276,7 @@ export default function Popup() {
             type="button"
             onClick={petCat}
             title={t("pet.petHint")}
-            className="relative grid cursor-pointer place-items-center p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            className="relative grid cursor-pointer place-items-center px-1 pt-1 pb-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           >
             <PixelFxOverlay
               petCount={petCount}
@@ -286,7 +284,7 @@ export default function Popup() {
               sleeping={sleeping && !petted}
             />
             <span
-              className={`inline-block transition-transform duration-150 ${
+              className={`block transition-transform duration-150 ${
                 !petted && (petWalk.walking || walkPhase === "sitting") && petWalk.dir < 0
                   ? "-scale-x-100"
                   : ""
@@ -296,13 +294,13 @@ export default function Popup() {
                 src={petSprite}
                 alt="BreakBuddy"
                 draggable={false}
-                className={`pixel-art size-24 origin-bottom drop-shadow-sm ${petMotion}`}
+                className={`pixel-art block -mb-[6px] size-24 origin-bottom drop-shadow-sm ${petMotion}`}
               />
             </span>
           </button>
         </div>
       ) : (
-        <div className="flex h-screen w-screen select-none flex-col items-center justify-end px-2.5 pb-1">
+        <div className="flex h-screen w-screen select-none flex-col items-center justify-end px-2.5 pb-0">
           <div
             key={nudges}
             className={`relative w-full ${
@@ -410,14 +408,14 @@ export default function Popup() {
             type="button"
             onClick={petCat}
             title={t("pet.petHint")}
-            className="relative grid cursor-pointer place-items-center p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            className="relative grid cursor-pointer place-items-center px-1 pt-1 pb-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           >
             <PixelFxOverlay petCount={petCount} remindCount={remindCount} sleeping={false} />
             <img
               src={cardSprite}
               alt="BreakBuddy"
               draggable={false}
-              className="pixel-art size-24 drop-shadow-sm animate-[pet-bob_2.4s_ease-in-out_infinite]"
+              className="pixel-art block -mb-[6px] size-24 drop-shadow-sm"
             />
           </button>
         </div>

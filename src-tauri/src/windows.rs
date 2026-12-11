@@ -19,7 +19,7 @@ const PET_H: f64 = 152.0;
 const CARD_W: f64 = 320.0;
 const CARD_H: f64 = 296.0;
 const MARGIN: f64 = 16.0;
-const PET_EDGE_MARGIN: f64 = 4.0;
+const PET_EDGE_MARGIN: f64 = 0.0;
 const WALK_STEP_MS: u64 = 16;
 const STAND_UP_MS: u64 = 180;
 
