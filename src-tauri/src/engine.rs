@@ -108,6 +108,7 @@ pub struct Snapshot {
     pub popup: bool,
     /// Reminder shown on top of a running pomodoro focus session.
     pub eye_break: bool,
+    pub outside_work_hours: bool,
 }
 
 
@@ -118,6 +119,7 @@ pub struct Engine {
     /// Independent 20-minute counter used while pomodoro mode is active.
     reminder_active: u64,
     eye_break: bool,
+    outside_work_hours: bool,
     break_left: u64,
     break_total: u64,
     cycle: u32,
@@ -139,6 +141,7 @@ impl Engine {
             active: 0,
             reminder_active: 0,
             eye_break: false,
+            outside_work_hours: false,
             break_left: 0,
             break_total: 0,
             cycle: 0,
@@ -231,12 +234,14 @@ impl Engine {
                 State::Reminding | State::BreakPrompt | State::ResumePrompt
             ),
             eye_break: self.eye_break,
+            outside_work_hours: self.outside_work_hours,
         }
     }
 
-    pub fn tick(&mut self, now: Instant, idle_secs: u64) -> Vec<Effect> {
+    pub fn tick(&mut self, now: Instant, idle_secs: u64, allow_reminders: bool) -> Vec<Effect> {
         let dt = now.saturating_duration_since(self.last).as_secs();
         self.last = now;
+        self.outside_work_hours = !allow_reminders;
         let mut fx = Vec::new();
 
         if let Some(until) = self.pause_until {
@@ -256,11 +261,11 @@ impl Engine {
         // Reminder / snooze are shared by both modes.
         match self.state {
             State::Reminding => {
-                self.tick_reminding(now, idle_secs, &mut fx);
+                self.tick_reminding(now, idle_secs, allow_reminders, &mut fx);
                 return fx;
             }
             State::Snoozed => {
-                if self.snooze_until.is_some_and(|t| now >= t) {
+                if allow_reminders && self.snooze_until.is_some_and(|t| now >= t) {
                     let eye = self.eye_break;
                     self.enter_reminding(now, &mut fx, eye);
                 }
@@ -270,14 +275,21 @@ impl Engine {
         }
 
         if self.cfg.pomodoro {
-            self.tick_pomodoro(now, idle_secs, dt, &mut fx);
+            self.tick_pomodoro(now, idle_secs, dt, allow_reminders, &mut fx);
         } else {
-            self.tick_reminder(now, idle_secs, dt, &mut fx);
+            self.tick_reminder(now, idle_secs, dt, allow_reminders, &mut fx);
         }
         fx
     }
 
-    fn tick_reminder(&mut self, now: Instant, idle: u64, dt: u64, fx: &mut Vec<Effect>) {
+    fn tick_reminder(
+        &mut self,
+        now: Instant,
+        idle: u64,
+        dt: u64,
+        allow_reminders: bool,
+        fx: &mut Vec<Effect>,
+    ) {
         match self.state {
             State::Working => {
                 if idle >= self.cfg.natural_sec {
@@ -285,10 +297,13 @@ impl Engine {
                 } else if idle >= self.cfg.idle_sec {
                     self.state = State::Paused;
                 } else {
-                    self.active += dt;
+                    // Always record active usage in stats even outside work hours.
                     self.credited += dt;
-                    if self.active >= self.cfg.work_sec {
-                        self.enter_reminding(now, fx, false);
+                    if allow_reminders {
+                        self.active += dt;
+                        if self.active >= self.cfg.work_sec {
+                            self.enter_reminding(now, fx, false);
+                        }
                     }
                 }
             }
@@ -306,9 +321,18 @@ impl Engine {
 
     /// Reminder on screen (or snoozed): wait for Done, nudge gently, and treat a
     /// long absence as the break.
-    fn tick_reminding(&mut self, now: Instant, idle: u64, fx: &mut Vec<Effect>) {
+    fn tick_reminding(
+        &mut self,
+        now: Instant,
+        idle: u64,
+        allow_reminders: bool,
+        fx: &mut Vec<Effect>,
+    ) {
         if idle >= self.cfg.natural_sec {
             self.reset(now);
+            return;
+        }
+        if !allow_reminders {
             return;
         }
         let shown = *self.shown_at.get_or_insert(now);
@@ -323,28 +347,37 @@ impl Engine {
     }
 
 
-    fn tick_pomodoro(&mut self, now: Instant, idle: u64, dt: u64, fx: &mut Vec<Effect>) {
+    fn tick_pomodoro(
+        &mut self,
+        now: Instant,
+        idle: u64,
+        dt: u64,
+        allow_reminders: bool,
+        fx: &mut Vec<Effect>,
+    ) {
         match self.state {
             State::Focus => {
                 if idle >= self.cfg.natural_sec {
                     self.active = 0;
                     self.reminder_active = 0;
                 } else if idle < self.cfg.idle_sec {
-                    self.active += dt;
                     self.credited += dt;
-                    self.reminder_active += dt;
-                    if self.active >= self.cfg.focus_sec {
-                        self.state = State::BreakPrompt;
-                        self.cycle += 1;
-                        self.reminder_active = 0;
-                        self.shown_at = Some(now);
-                        self.last_nudge = None;
-                        fx.push(Effect::Show(RemindKind::Break));
-                    } else if self.cfg.reminder_with_pomodoro
-                        && self.reminder_active >= self.cfg.work_sec
-                    {
-                        // Eye break on top of focus; focus time is kept.
-                        self.enter_reminding(now, fx, true);
+                    if allow_reminders {
+                        self.active += dt;
+                        self.reminder_active += dt;
+                        if self.active >= self.cfg.focus_sec {
+                            self.state = State::BreakPrompt;
+                            self.cycle += 1;
+                            self.reminder_active = 0;
+                            self.shown_at = Some(now);
+                            self.last_nudge = None;
+                            fx.push(Effect::Show(RemindKind::Break));
+                        } else if self.cfg.reminder_with_pomodoro
+                            && self.reminder_active >= self.cfg.work_sec
+                        {
+                            // Eye break on top of focus; focus time is kept.
+                            self.enter_reminding(now, fx, true);
+                        }
                     }
                 }
             }
@@ -435,7 +468,23 @@ impl Engine {
     pub fn pause(&mut self, until: Option<Instant>) {
         self.pause_until = until;
         if until.is_some() {
-            // A manual pause also dismisses the popup; time already counted is kept.
+            // A manual pause dismisses any active prompt/break so resuming never
+            // re-triggers the same reminder or double-counts a pomodoro cycle.
+            if matches!(
+                self.state,
+                State::Reminding
+                    | State::Snoozed
+                    | State::BreakPrompt
+                    | State::Break
+                    | State::ResumePrompt
+            ) {
+                self.active = 0;
+                self.reminder_active = 0;
+                self.break_left = 0;
+                self.break_total = 0;
+                self.snooze_until = None;
+                self.last_nudge = None;
+            }
             self.state = if self.cfg.pomodoro { State::Focus } else { State::Working };
             self.eye_break = false;
             self.shown_at = None;
@@ -478,7 +527,7 @@ mod tests {
     fn run(e: &mut Engine, t: Instant, secs: u64, idle: u64) -> (Instant, Vec<Effect>) {
         let mut effects = Vec::new();
         for i in 1..=secs {
-            effects = e.tick(t + Duration::from_secs(i), idle);
+            effects = e.tick(t + Duration::from_secs(i), idle, true);
             if !effects.is_empty() {
                 return (t + Duration::from_secs(i), effects);
             }
@@ -514,7 +563,7 @@ mod tests {
         let (mut e, t0) = engine(false);
         let t = run(&mut e, t0, 20 * 60 - 1, 0).0;
         assert_eq!(e.state(), State::Working);
-        let fx = e.tick(t + Duration::from_secs(1), 0);
+        let fx = e.tick(t + Duration::from_secs(1), 0, true);
         assert_eq!(e.state(), State::Reminding);
         assert_eq!(fx, vec![Effect::Show(RemindKind::Work)]);
     }
@@ -529,7 +578,7 @@ mod tests {
         assert_eq!(e.state(), State::Paused);
         assert_eq!(e.snapshot().active_sec, 600);
 
-        e.tick(t + Duration::from_secs(1), 0);
+        e.tick(t + Duration::from_secs(1), 0, true);
         assert_eq!(e.state(), State::Working);
     }
 
@@ -537,7 +586,7 @@ mod tests {
     fn natural_break_resets_timer() {
         let (mut e, t0) = engine(false);
         let t = run(&mut e, t0, 600, 0).0;
-        e.tick(t + Duration::from_secs(1), 300);
+        e.tick(t + Duration::from_secs(1), 300, true);
         assert_eq!(e.snapshot().active_sec, 0);
         assert_eq!(e.state(), State::Working);
     }
@@ -551,7 +600,7 @@ mod tests {
 
         assert!(e.primary_action(t));
         assert_eq!(e.state(), State::Working);
-        e.tick(t + Duration::from_secs(1), 0);
+        e.tick(t + Duration::from_secs(1), 0, true);
         assert_eq!(e.snapshot().active_sec, 1);
     }
 
@@ -576,7 +625,7 @@ mod tests {
 
         let t = run(&mut e, t, 299, 0).0;
         assert_eq!(e.state(), State::Snoozed);
-        let fx = e.tick(t + Duration::from_secs(1), 0);
+        let fx = e.tick(t + Duration::from_secs(1), 0, true);
         assert_eq!(e.state(), State::Reminding);
         assert_eq!(fx, vec![Effect::Show(RemindKind::Work)]);
     }
@@ -590,12 +639,12 @@ mod tests {
         let (t, fx) = run(&mut e, t, 119, 0);
         assert!(fx.is_empty());
         let nudge_at = t + Duration::from_secs(1);
-        let fx = e.tick(nudge_at, 0);
+        let fx = e.tick(nudge_at, 0, true);
         assert_eq!(fx, vec![Effect::Nudge]);
 
         let (t, fx) = run(&mut e, nudge_at, 298, 0);
         assert!(fx.is_empty());
-        let fx = e.tick(t + Duration::from_secs(2), 0);
+        let fx = e.tick(t + Duration::from_secs(2), 0, true);
         assert_eq!(fx, vec![Effect::Nudge]);
     }
 
@@ -605,7 +654,7 @@ mod tests {
         let (mut e, t0) = engine(false);
         e.set_config(Config { work_sec: 5, ..Config::default() });
         let t = run(&mut e, t0, 5, 0).0;
-        let fx = e.tick(t + Duration::from_secs(1), 300);
+        let fx = e.tick(t + Duration::from_secs(1), 300, true);
         assert!(fx.is_empty());
         assert_eq!(e.state(), State::Working);
         assert_eq!(e.snapshot().active_sec, 0);
@@ -615,7 +664,7 @@ mod tests {
     fn sleep_gap_resets_and_hides() {
         let (mut e, t0) = engine(false);
         let t = run(&mut e, t0, 600, 0).0;
-        let fx = e.tick(t + Duration::from_secs(3600), 0);
+        let fx = e.tick(t + Duration::from_secs(3600), 0, true);
         assert!(fx.is_empty());
         assert_eq!(e.snapshot().active_sec, 0);
     }
@@ -631,12 +680,12 @@ mod tests {
         assert_eq!(e.snapshot().active_sec, 100);
 
         let t = t + Duration::from_secs(1);
-        e.tick(t, 0);
+        e.tick(t, 0, true);
         assert_eq!(e.state(), State::Working);
         assert_eq!(e.snapshot().active_sec, 101);
 
         e.resume();
-        e.tick(t + Duration::from_secs(1), 0);
+        e.tick(t + Duration::from_secs(1), 0, true);
         assert_eq!(e.snapshot().active_sec, 102);
     }
 
@@ -782,6 +831,52 @@ mod tests {
         let (mut e, t0) = engine(false);
         assert!(!e.primary_action(t0));
         assert_eq!(e.state(), State::Working);
+    }
+
+    #[test]
+    fn pause_during_break_prompt_or_reminding_resets_active() {
+        let now = Instant::now();
+        let cfg = Config {
+            pomodoro: true,
+            focus_sec: 5,
+            reminder_with_pomodoro: false,
+            ..Config::default()
+        };
+        let mut e = Engine::new(cfg, now);
+        let t = run(&mut e, now, 5, 0).0;
+        assert_eq!(e.state(), State::BreakPrompt);
+        assert_eq!(e.snapshot().cycle, 1);
+
+        e.pause(Some(t + Duration::from_secs(60)));
+        e.resume();
+        let fx = e.tick(t + Duration::from_secs(1), 0, true);
+        assert!(fx.is_empty(), "must not immediately re-trigger BreakPrompt");
+        assert_eq!(e.state(), State::Focus);
+        assert_eq!(e.snapshot().cycle, 1);
+        assert_eq!(e.snapshot().active_sec, 1);
+
+        let (mut r, t0) = engine(false);
+        r.set_config(Config { work_sec: 5, ..Config::default() });
+        let t = run(&mut r, t0, 5, 0).0;
+        assert_eq!(r.state(), State::Reminding);
+        r.pause(Some(t + Duration::from_secs(60)));
+        r.resume();
+        let fx = r.tick(t + Duration::from_secs(1), 0, true);
+        assert!(fx.is_empty(), "must not immediately re-fire Reminding");
+        assert_eq!(r.snapshot().active_sec, 1);
+    }
+
+    #[test]
+    fn outside_work_hours_credits_usage_without_reminding() {
+        let (mut e, t0) = engine(false);
+        e.set_config(Config { work_sec: 5, ..Config::default() });
+        for i in 1..=65 {
+            let fx = e.tick(t0 + Duration::from_secs(i), 0, false);
+            assert!(fx.is_empty());
+        }
+        assert_eq!(e.state(), State::Working);
+        assert!(e.snapshot().outside_work_hours);
+        assert_eq!(e.take_credited(), 65);
     }
 }
 

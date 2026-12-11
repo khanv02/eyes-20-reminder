@@ -10,7 +10,7 @@ export default function App() {
   const settings = useStore((s) => s.settings);
   const init = useStore((s) => s.init);
 
-  useEffect(() => init(), [init]);
+  useEffect(() => init(label), [init, label]);
 
   useEffect(() => {
     const theme = settings?.theme ?? "system";

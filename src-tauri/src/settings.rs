@@ -45,6 +45,7 @@ pub struct Settings {
     pub language: String,
     pub work_hours: Option<WorkHours>,
     pub do_not_disturb_fullscreen: bool,
+    pub companion: String,
 }
 
 impl Default for Settings {
@@ -65,6 +66,7 @@ impl Default for Settings {
             language: "en".into(),
             work_hours: None,
             do_not_disturb_fullscreen: true,
+            companion: "roam".into(),
         }
     }
 }
@@ -105,16 +107,17 @@ impl Settings {
     }
 
     pub fn engine_config(&self) -> engine::Config {
+        let idle_sec = self.idle_threshold_sec.clamp(1, 24 * 3600);
         engine::Config {
             pomodoro: self.mode == "pomodoro",
             reminder_with_pomodoro: self.reminder_with_pomodoro,
-            work_sec: self.work_minutes.max(1) * 60,
-            idle_sec: self.idle_threshold_sec.max(1),
-            natural_sec: self.natural_break_sec.max(1),
-            focus_sec: self.pomodoro.focus.max(1) * 60,
-            short_sec: self.pomodoro.short.max(1) * 60,
-            long_sec: self.pomodoro.long.max(1) * 60,
-            cycles: self.pomodoro.cycles.max(1),
+            work_sec: self.work_minutes.clamp(1, 24 * 60) * 60,
+            idle_sec,
+            natural_sec: self.natural_break_sec.clamp(1, 24 * 3600).max(idle_sec),
+            focus_sec: self.pomodoro.focus.clamp(1, 24 * 60) * 60,
+            short_sec: self.pomodoro.short.clamp(1, 24 * 60) * 60,
+            long_sec: self.pomodoro.long.clamp(1, 24 * 60) * 60,
+            cycles: self.pomodoro.cycles.clamp(1, 24),
         }
     }
 
@@ -175,5 +178,36 @@ mod tests {
         assert!(s.inside_work_hours());
         s.work_hours = Some(WorkHours { start: "00:00".into(), end: "00:00".into() });
         assert!(s.inside_work_hours(), "start == end is a full day, not empty");
+    }
+
+    #[test]
+    fn engine_config_clamps_overflow_and_idle_gt_natural() {
+        let mut s = Settings::default();
+        s.work_minutes = u64::MAX;
+        s.pomodoro.focus = u64::MAX;
+        s.idle_threshold_sec = 600;
+        s.natural_break_sec = 30;
+        let cfg = s.engine_config();
+        assert_eq!(cfg.work_sec, 24 * 60 * 60);
+        assert_eq!(cfg.focus_sec, 24 * 60 * 60);
+        assert_eq!(cfg.idle_sec, 600);
+        assert!(cfg.natural_sec >= cfg.idle_sec);
+    }
+
+    #[test]
+    fn load_handles_utf8_bom_and_defaults_companion() {
+        let dir = std::env::temp_dir().join(format!(
+            "breakbuddy-settings-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("settings.json"), "\u{feff}{\"workMinutes\": 35}").unwrap();
+        let loaded = Settings::load(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(loaded.work_minutes, 35);
+        assert_eq!(loaded.companion, "roam");
     }
 }

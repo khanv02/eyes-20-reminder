@@ -22,8 +22,7 @@ pub struct StatsPayload {
     pub today: Day,
     /// Monday..Sunday of the current week.
     pub week: Vec<Day>,
-    pub last_week: Vec<Day>,
-    /// Daily average over the elapsed days of this week.
+    /// Daily average over the days of this week that had usage.
     pub avg_secs: u64,
     /// Daily average over the days of last week that actually had usage.
     pub last_avg_secs: u64,
@@ -44,7 +43,9 @@ impl Stats {
 
     fn init(conn: Connection) -> rusqlite::Result<Self> {
         conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS sessions (
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             CREATE TABLE IF NOT EXISTS sessions (
                id            INTEGER PRIMARY KEY AUTOINCREMENT,
                started_at    TEXT NOT NULL,
                active_secs   INTEGER NOT NULL,
@@ -65,12 +66,11 @@ impl Stats {
         Ok(Self { conn })
     }
 
-    /// Accumulate real usage time for the local calendar day.
-    pub fn add_active_secs(&self, secs: u64) {
+    /// Accumulate real usage time for a specific local calendar day (`YYYY-MM-DD`).
+    pub fn add_active_secs_on(&self, date: &str, secs: u64) {
         if secs == 0 {
             return;
         }
-        let date = Local::now().date_naive().to_string();
         let _ = self.conn.execute(
             "INSERT INTO daily_usage (date, active_secs) VALUES (?1, ?2)
              ON CONFLICT(date) DO UPDATE SET active_secs = active_secs + ?2",
@@ -145,26 +145,17 @@ impl Stats {
             .map(|offset| self.day(monday - Duration::days(7) + Duration::days(offset), &by_date))
             .collect();
 
-        let elapsed = today.weekday().num_days_from_monday() as u64 + 1;
-        let avg_secs = week.iter().map(|d| d.active_secs).sum::<u64>() / elapsed;
-
-        // Average only over days that had usage. Dividing a single recorded day
-        // by seven invents five empty days and turns a fair comparison into a
-        // triple-digit percentage.
-        let last_days = last_week.iter().filter(|d| d.active_secs > 0).count() as u64;
-        let last_avg_secs = if last_days == 0 {
-            0
-        } else {
-            last_week.iter().map(|d| d.active_secs).sum::<u64>() / last_days
-        };
+        // Average both weeks only over days that had usage so days off or weekends
+        // never create false drops or triple-digit percentage swings.
+        let (avg_secs, _) = active_avg(&week);
+        let (last_avg_secs, last_week_days) = active_avg(&last_week);
 
         Ok(StatsPayload {
             today: self.day(today, &by_date),
             week,
-            last_week,
             avg_secs,
             last_avg_secs,
-            last_week_days: last_days as u32,
+            last_week_days,
             streak: self.streak(today, &by_date),
         })
     }
@@ -188,6 +179,18 @@ impl Stats {
     }
 }
 
+fn active_avg(days: &[Day]) -> (u64, u32) {
+    let mut sum = 0u64;
+    let mut count = 0u64;
+    for day in days {
+        if day.active_secs > 0 {
+            sum += day.active_secs;
+            count += 1;
+        }
+    }
+    if count == 0 { (0, 0) } else { (sum / count, count as u32) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,7 +201,7 @@ mod tests {
         let id = stats.record_reminder("reminder", 1200).unwrap();
         stats.complete(id);
         // New usage is counted independently of the session row.
-        stats.add_active_secs(1500);
+        stats.add_active_secs_on(&Local::now().date_naive().to_string(), 1500);
 
         let payload = stats.payload().unwrap();
         assert_eq!(payload.today.reminders, 1);
@@ -206,7 +209,6 @@ mod tests {
         assert_eq!(payload.today.active_secs, 1500);
         assert_eq!(payload.today.pomodoro_cycles, 0);
         assert_eq!(payload.week.len(), 7);
-        assert_eq!(payload.last_week.len(), 7);
         assert_eq!(
             payload.week.iter().find(|d| d.date == payload.today.date).unwrap().active_secs,
             1500
@@ -244,5 +246,18 @@ mod tests {
         let payload = stats.payload().unwrap();
         assert_eq!(payload.last_week_days, 0);
         assert_eq!(payload.last_avg_secs, 0);
+    }
+
+    #[test]
+    fn this_week_average_uses_only_days_with_usage() {
+        let stats = Stats::init(Connection::open_in_memory().unwrap()).unwrap();
+        let today = Local::now().date_naive();
+        let monday = today - Duration::days(today.weekday().num_days_from_monday() as i64);
+        let tuesday = monday + Duration::days(1);
+        stats.add_active_secs_on(&monday.to_string(), 3600);
+        stats.add_active_secs_on(&tuesday.to_string(), 7200);
+
+        let payload = stats.payload().unwrap();
+        assert_eq!(payload.avg_secs, 5400);
     }
 }

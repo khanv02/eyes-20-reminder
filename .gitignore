@@ -29,3 +29,4 @@ dist-ssr
 # Build output and local Perch config
 installers/
 .perch/
+docs/arts/

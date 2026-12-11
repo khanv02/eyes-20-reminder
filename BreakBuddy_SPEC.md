@@ -25,7 +25,7 @@ Cloud sync, accounts, mobile apps, calendar integration, blocking apps/websites.
 |---|---|---|
 | App framework | **Tauri 2** (Rust) | Small bundle, low RAM, good for always-on apps |
 | UI | **React + TypeScript + Vite** | |
-| Styling / animation | **Tailwind CSS**, **Framer Motion** | Smooth popup enter/exit |
+| Styling / animation | **Tailwind CSS** | Pure CSS `@keyframes`; no Framer Motion runtime |
 | UI state | **Zustand** | |
 | Idle detection | Rust crate `user-idle`, or native calls: `GetLastInputInfo` (Windows), `CGEventSourceSecondsSinceLastEventType` (macOS) | Reads OS idle seconds only. No input hooks. |
 | Popup window | Tauri secondary window | `always_on_top`, `decorations:false`, `transparent:true`, `skip_taskbar:true`, `focus:false`, `resizable:false`, `shadow:false` |
@@ -115,6 +115,17 @@ breakbuddy/
 | P9 | Optional "Do not disturb": suppress popup while a fullscreen app or screen sharing is active, and show it as soon as that ends. |
 | P10 | Keyboard shortcut: `Enter` (when popup hovered) or global shortcut `Ctrl/Cmd+Shift+B` = Done. |
 
+#### 4.2.1 Desktop companion (optional, default on)
+
+Setting `companion` is `"roam"` (default), `"corner"`, or `"off"`.
+
+- Reuses the single frameless, no-focus (`WS_EX_NOACTIVATE`) popup window: compact (`~96 × 104 px`) in pet mode, expanding to `~320 × 260 px` chat-bubble reminder card directly above the standing cat when time is up.
+- Assets live as swappable 32×32 Mochi-style chibi pixel-art SVGs in `public/mascots/` (`idle.svg`, `idle2.svg`, `walk1.svg`, `walk2.svg`, `sleep.svg`, `sleep2.svg`, `happy.svg`, `remind.svg`, `remind2.svg`).
+- In `"roam"` mode, the pet sits and occasionally strolls along the bottom work-area edge (~3–6 s walk every ~25–45 s to keep average CPU near 0%); in `"corner"` mode, it stays in `popupCorner`.
+- Curls up / sleeps when manually paused, idle, or outside `workHours`; hides during fullscreen DND.
+- Clicking the pet stops any active walk (`pet_cat`), triggers a happy pose, `pixelfx` heart burst (`src/pixelfx/`), and a soft chime/purr (when `sound` is enabled); hovering reveals a countdown pill and a Settings gear button.
+- Break reminders and sleeping also render lightweight `pixelfx` canvas effects (emerald sparkle burst on break, rising `Zzz` while sleeping) at 0% CPU when idle awake.
+
 ### 4.3 Pomodoro mode (optional)
 
 Setting `mode` is `"reminder"` (default) or `"pomodoro"`.
@@ -150,14 +161,18 @@ Pomodoro behavior:
 | `autostart` | `true` | Launch at login |
 | `theme` | `"system"` | `light`, `dark`, `system` |
 | `language` | `"en"` | `en` or `vi` |
-| `workHours` | `null` | e.g. `{start:"09:00", end:"18:00"}`; reminders only inside this window |
+| `workHours` | `null` | e.g. `{start:"09:00", end:"18:00"}`; suppresses reminders/popups/tray break alerts outside this window while still crediting active screen time to Stats |
 | `doNotDisturbFullscreen` | `true` | Defer popup during fullscreen / screen share |
+| `companion` | `"roam"` | `"roam"` (taskbar-strolling pet), `"corner"` (fixed corner pet), or `"off"` |
 
-Changes apply immediately (no Save button).
+Changes apply immediately (no Save button). Durations are clamped to safe bounds, and `naturalBreakSec` is clamped to `>= idleThresholdSec`.
 
 ### 4.6 Stats (simple)
 
-Per day: number of reminders, number of Done clicks, total active time, completed Pomodoro cycles, and a consecutive-days streak of taking breaks. Show today's card and a Monday–Sunday histogram of daily active time, with the daily average and a comparison against the previous week.
+Per day: number of reminders, number of Done clicks, total active time, completed Pomodoro cycles, and a consecutive-days streak of taking breaks. Show today's cards, a Monday–Sunday histogram of daily active time, the daily average, and a comparison against the previous week.
+
+- Both this week and last week average over **active days only** (`active_secs > 0`, `0` if none) so days off do not cause false drops. Hide the percentage comparison when last week has `< 3` active days (`0` days shows `"No data for last week"`).
+- Stats use SQLite WAL mode with batched active-time writes (flushed every 60 s, on midnight rollover, on `get_stats`, on reminder/completion, and on quit).
 
 ## 5. State Machine
 
@@ -207,7 +222,10 @@ Edge cases:
 
 - **Sleep/wake:** treat the sleep duration as away time and apply F4.
 - **User leaves while popup is showing:** popup stays. Optional setting: if idle ≥ `naturalBreakSec` while Reminding, auto-close popup, count it as a break, reset timer.
-- **Manual pause from tray:** timer frozen; resumes automatically when pause expires.
+- **Manual pause from tray or Settings:** timer frozen; resumes automatically when pause expires. Pausing during `Reminding`, `Snoozed`, `BreakPrompt`, `Break`, or `ResumePrompt` resets `active` so resuming never immediately re-fires or double-counts a Pomodoro cycle.
+- **Snoozed session tracking:** snoozing retains the open SQLite session ID so finishing early via shortcut/tray marks it Done and snooze expiry does not insert a duplicate reminder row.
+- **Pause until tomorrow:** computes tomorrow via local calendar date (`succ_opt`) so Daylight Saving Time transitions do not shorten or double the pause.
+- **Single-instance relaunch:** launching BreakBuddy again creates, unminimizes, and focuses the Settings window.
 - **App restart:** timer starts from 0.
 
 ## 6. IPC Contract (Rust ⇄ Frontend)
@@ -216,20 +234,26 @@ Edge cases:
 
 | Event | Payload | Purpose |
 |---|---|---|
-| `timer:tick` | `{ state, activeSec, remainingSec }` | Tooltip and progress UI |
+| `timer:tick` | `{ state, activeSec, remainingSec, progress, cycle, cycles, popup, eyeBreak, outsideWorkHours }` | Tooltip, pet state, and progress UI |
 | `timer:remind` | `{ kind: "work"\|"break"\|"resume", tip: string }` | Show/update popup content |
+| `timer:nudge` | none | Gentle shake + chime replay |
+| `pet:walk` | `{ walking: boolean, dir: 1 \| -1 }` | Drive roaming pet walk sprite/direction |
 | `settings:changed` | full settings object | Keep UI in sync |
+| `stats:changed` | none | Reload Stats window |
 
 **Commands (frontend → Rust)**
 
 | Command | Args | Effect |
 |---|---|---|
-| `complete_break` | none | Primary action: in `BreakPrompt` begins the break countdown, otherwise hides popup, resets timer, state = Working |
-| `snooze` | `minutes: number` | Hide popup, re-remind later |
-| `pause` | `minutes: number \| "today"` | Manual pause |
-| `resume` | none | Clear manual pause |
+| `complete_break` | none | Primary action: in `BreakPrompt` begins the break countdown, otherwise hides card/returns to pet, resets timer, state = Working |
+| `snooze` | `minutes: number` | Hide reminder card, re-remind later |
+| `pause` | `minutes?: number` | Manual pause (`None` = until tomorrow) |
+| `resume_timer` | none | Clear manual pause |
 | `get_settings` / `update_settings` | settings patch | Read / persist settings |
-| `get_stats` | `range: "today"\|"7d"` | Stats data |
+| `get_stats` | none | Stats data |
+| `get_snapshot` / `get_reminder` | none | Initial popup/settings state |
+| `open_settings` / `open_stats` | none | Open or focus Settings / Stats windows |
+| `pet_cat` | none | Stop an active stroll when the user pets the cat |
 
 ## 7. Data Model
 
@@ -270,24 +294,24 @@ CREATE INDEX idx_sessions_started ON sessions(started_at);
 
 ## 8. UI / UX Spec
 
-### Reminder popup (~320 × 160 px)
+### Reminder popup & companion (~96 × 104 px pet / ~320 × 260 px chat bubble)
 
-- Rounded corners (16px), soft shadow, calm pastel palette (green/teal), light and dark variants.
-- Small illustration or mascot (e.g. a stretching cat) with a gentle animation.
+- Compact 32×32 Mochi-style chibi cat companion sits or strolls along the bottom work-area edge (animated blink/sleep/walk/meow frames, hover for countdown pill + Settings gear, click to stop & pet with `pixelfx` heart burst + soft sound).
+- When a reminder fires, a rounded (16px) chat speech bubble with a downward tail pops directly above the standing pixel cat, featuring crisp SVG time/status badges and tip icons.
 - Title: "You've been at it for 20 minutes 👀"
 - Rotating suggestions: "Look away for 20 seconds", "Stand up and stretch", "Have a sip of water", "Roll your shoulders".
 - Large primary button **Done ✓**; small text button "Remind me in 5 min".
-- Enter: fade + slide-in (~250 ms). Exit: fade-out. No flashing or jarring motion.
+- Pure CSS animations (`@keyframes` fade/slide-in ~220 ms, gentle pet float, shake on nudge). Chime plays only on a real new reminder or nudge (never when toggling sound in Settings).
 - Pomodoro: progress ring + cycle dots.
-- Accessibility: WCAG AA contrast, readable font size (≥ 14px), button reachable via keyboard.
+- Accessibility: WCAG AA contrast, readable font size (≥ 14px), global shortcut `Ctrl/Cmd+Shift+B`.
 
 ### Settings window
 
-Sections: General · Reminders · Pomodoro · Appearance. Instant apply.
+Live timer & Pause/Resume strip at top; 4 segmented tabs (`General` · `Reminders` · `Pomodoro` · `Appearance`); pill switches, segmented pickers (including `companion` mode), visual 2×2 corner picker, draft-based numeric inputs (allow free typing, commit integer on blur/Enter). Instant apply.
 
 ### Stats window
 
-Today summary cards, 7-day bar chart, streak counter.
+Today summary cards (with break completion rate), 7-day bar chart (value labels, today highlight, daily average line, active-day weekly comparison), and streak counter.
 
 ## 9. Non-Functional Requirements
 

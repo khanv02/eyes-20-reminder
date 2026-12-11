@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="BreakBuddy — every 20 minutes, look 20 feet away for 20 seconds" width="100%">
+<img src="docs/banner.png" alt="BreakBuddy — every 20 minutes, look 20 feet away for 20 seconds" width="100%">
 
-**A quiet desktop timer that protects your eyes.**
+**A quiet desktop pixel cat that protects your eyes.**
 
 Windows 10/11 · macOS 12+ · Tauri 2 · Rust · React · v0.1.0
 
@@ -13,12 +13,13 @@ Windows 10/11 · macOS 12+ · Tauri 2 · Rust · React · v0.1.0
 ---
 
 > **20 minutes** of real screen time → look **20 feet (6 m)** away for **20 seconds**.
-> Tray-only, local-only, no account.
+> Tray-only, local-only, optional desktop pixel cat, no account.
 
 | Aspect | Detail |
 |---|---|
 | Default rhythm | 20 active minutes → 20-second eye break |
-| Runs as | System tray app, no main window |
+| Runs as | System tray app + optional pixel cat overlay |
+| Companion modes | `Stroll` (roams bottom edge), `Corner`, or `Off` |
 | Platforms | Windows 10/11, macOS 12+ |
 | Storage | Settings JSON + stats SQLite, both on this machine |
 | Network | None — no account, no telemetry |
@@ -73,10 +74,20 @@ Full citations: [References](#references).
 
 - Counts active use only: pauses after 2 minutes idle, when the screen locks or the
   machine sleeps, and resets after 5+ minutes away (a natural break).
-- After 20 active minutes a 320×192 card appears in a screen corner with a rotating break
-  tip. It never auto-dismisses and never takes keyboard focus.
+- After 20 active minutes a 320×296 pixel speech-bubble card appears above the
+  companion (or in your chosen screen corner) with a rotating break tip. It never
+  auto-dismisses and never takes keyboard focus.
 - `Done` resets the timer and starts counting again. Optional "remind me in 5 min".
 - An unacknowledged card gets a soft chime and one gentle shake, at most every 5 minutes.
+
+**Desktop cat companion (optional)**
+
+- A `32×32` Stardew-style ginger tabby sprite (displayed crisp at `96×96`) sits along
+  the bottom edge of your screen (`Stroll`), stays docked (`Corner`), or hides (`Off`).
+- Smoothly stands up and strolls horizontally along the taskbar edge between reminders,
+  and curls up sleeping with calm pixel `Z`s when paused or outside work hours.
+- Click the cat anytime to pause its walk, see a miniature `"meow meow!"` bubble and
+  pixel hearts, and hear a soft purr when sound is on.
 
 **Pomodoro mode (optional)**
 
@@ -159,7 +170,8 @@ Tauri app
 │  ├─ settings.rs   JSON settings file, deep patch merge
 │  └─ stats.rs      SQLite sessions, 7-day summary, streak
 └─ React frontend (webviews)
-   ├─ popup/        reminder card (Done / Snooze / Start break)
+   ├─ popup/        pixel cat companion, pixel VFX overlay, reminder speech bubble
+   ├─ pixelfx/      pixel particle effects (pet hearts, reminder sparkles, sleep Zzz)
    ├─ settings/     General · Reminders · Pomodoro · Appearance
    └─ stats/        today cards, 7-day bars, streak
 ```
@@ -174,14 +186,15 @@ should be on screen.
 
 | Direction | Name | Payload |
 |---|---|---|
-| Rust → UI | `timer:tick` | `{ state, activeSec, remainingSec, progress, cycle, cycles, popup }` |
+| Rust → UI | `timer:tick` | `{ state, activeSec, remainingSec, progress, cycle, cycles, popup, eyeBreak, outsideWorkHours }` |
 | Rust → UI | `timer:remind` | `{ kind: "work" \| "break" \| "resume", tip }` |
 | Rust → UI | `timer:nudge` | — (popup shakes, chime replays) |
+| Rust → UI | `pet:walk` | `{ walking, dir }` (roaming companion animation) |
 | Rust → UI | `settings:changed` | full settings object |
 | Rust → UI | `stats:changed` | — (stats window reloads) |
 | UI → Rust | `complete_break` (primary: starts the break when prompted, otherwise Done), `snooze`, `pause`, `resume_timer` | see spec §6 |
 | UI → Rust | `get_settings`, `update_settings`, `get_stats`, `get_snapshot`, `get_reminder` | — |
-| UI → Rust | `open_settings`, `open_stats`, `quit` | — |
+| UI → Rust | `open_settings`, `open_stats`, `pet_cat` | — |
 
 #### Keyboard shortcut
 
@@ -215,6 +228,7 @@ are merged with defaults, so an older or hand-edited file keeps working.
 | `language` | `en` | `en`, `vi` |
 | `workHours` | `null` | `{start:"09:00", end:"18:00"}`; reminders only inside |
 | `doNotDisturbFullscreen` | `true` | Defer reminders while a fullscreen app is active |
+| `companion` | `"roam"` | `"roam"`, `"corner"`, or `"off"` desktop pixel cat |
 
 ### Data and privacy
 
@@ -241,7 +255,9 @@ are merged with defaults, so an older or hand-edited file keeps working.
 ```
 .
 ├─ src/                     React UI
-│  ├─ popup/Popup.tsx       reminder card with progress ring and cycle dots
+│  ├─ popup/Popup.tsx       companion animations & pixel speech-bubble reminder card
+│  ├─ popup/PixelFxOverlay.tsx pixel canvas overlay for hearts, sparkles & sleep Zzz
+│  ├─ pixelfx/              procedural pixel effects adapted from patch-gg/pixelfx
 │  ├─ settings/Settings.tsx settings sections, instant apply
 │  ├─ stats/Stats.tsx       today cards, 7-day chart, streak
 │  ├─ store.ts              Zustand store + Tauri event subscriptions
@@ -251,16 +267,18 @@ are merged with defaults, so an older or hand-edited file keeps working.
 │  ├─ src/lib.rs            1 Hz tick loop, IPC commands, tray/autostart wiring
 │  ├─ src/engine.rs         timer state machine + unit tests
 │  ├─ src/idle.rs           platform idle / fullscreen helpers
-│  ├─ src/windows.rs        popup placement and window management
+│  ├─ src/windows.rs        popup placement, smooth roaming, and window management
 │  ├─ src/tray.rs           tray icon states and menu
 │  ├─ src/settings.rs       settings load/save/patch
 │  ├─ src/stats.rs          SQLite stats and streak
 │  ├─ icons/                app + tray icons (working / paused / reminding)
 │  ├─ capabilities/         minimal Tauri permissions for the three windows
 │  └─ tauri.conf.json       no startup window; windows are created on demand
-├─ docs/banner.svg          the banner at the top of this file
+├─ public/
+│  ├─ mascots/              12 customisable 32×32 ginger tabby SVG sprites
+│  └─ chime.wav             soft two-tone chime
+├─ docs/banner.png          the banner at the top of this file
 ├─ installers/              prebuilt Windows installers (NSIS + MSI)
-├─ public/chime.wav         soft two-tone chime
 └─ BreakBuddy_SPEC.md       product and technical specification
 ```
 
@@ -345,10 +363,20 @@ Nguồn đầy đủ: [Tài liệu tham khảo](#tài-liệu-tham-khảo).
 
 - Chỉ tính thời gian dùng thật: tạm dừng sau 2 phút không thao tác, khi khoá màn hình hoặc
   máy ngủ, và đặt lại sau khi rời máy 5 phút trở lên (một lần nghỉ tự nhiên).
-- Sau 20 phút dùng thật, một thẻ 320×192 hiện ở góc màn hình kèm gợi ý nghỉ luân phiên. Thẻ
-  không tự tắt và không nhận focus bàn phím.
+- Sau 20 phút dùng thật, một thẻ bóng thoại pixel 320×296 hiện ngay trên chú mèo (hoặc
+  ở góc màn hình bạn chọn) kèm gợi ý nghỉ luân phiên. Thẻ không tự tắt và không nhận
+  focus bàn phím.
 - `Đã nghỉ` đặt lại bộ đếm và bắt đầu chu kỳ mới. Có tuỳ chọn "nhắc lại sau 5 phút".
 - Thẻ chưa được xác nhận sẽ có tiếng chuông nhẹ và một lần rung nhẹ, lặp tối đa mỗi 5 phút.
+
+**Mèo đồng hành trên màn hình (tuỳ chọn)**
+
+- Bộ sprite mèo mướp cam `32×32` phong cách Stardew (hiển thị sắc nét `96×96`) đi dạo
+  dọc mép dưới màn hình (`Đi dạo`), ngồi cố định (`Cố định góc`) hoặc tắt (`Tắt`).
+- Mèo đứng dậy mượt mà và đi dạo 4 khung hình giữa các lần nhắc, rồi cuộn tròn ngủ kèm
+  chữ `Z` pixel nhẹ nhàng khi tạm dừng hoặc ngoài giờ làm việc.
+- Bấm vào mèo bất cứ lúc nào để dừng bước, hiện bong bóng `"meow meow!"`, tim pixel và
+  tiếng rừ nhẹ khi đang bật âm thanh.
 
 **Chế độ Pomodoro (tuỳ chọn)**
 
@@ -428,7 +456,8 @@ npm run build                # tsc + vite build bản production
 │  ├─ settings.rs   tệp cài đặt JSON, gộp bản vá lồng nhau
 │  └─ stats.rs      phiên trong SQLite, tổng hợp 7 ngày, chuỗi ngày
 └─ Giao diện React (webview)
-   ├─ popup/        thẻ nhắc (Đã nghỉ / Nhắc lại / Bắt đầu nghỉ)
+   ├─ popup/        mèo đồng hành, hiệu ứng pixel và thẻ bóng thoại nhắc nghỉ
+   ├─ pixelfx/      hiệu ứng hạt pixel (tim khi vuốt ve, tia sáng nhắc nghỉ, Zzz ngủ)
    ├─ settings/     Chung · Nhắc nhở · Pomodoro · Giao diện
    └─ stats/        thẻ hôm nay, biểu đồ 7 ngày, chuỗi ngày
 ```
@@ -442,14 +471,15 @@ nên chỉ có một nguồn sự thật cho những gì hiển thị trên màn
 
 | Chiều | Tên | Dữ liệu |
 |---|---|---|
-| Rust → UI | `timer:tick` | `{ state, activeSec, remainingSec, progress, cycle, cycles, popup }` |
+| Rust → UI | `timer:tick` | `{ state, activeSec, remainingSec, progress, cycle, cycles, popup, eyeBreak, outsideWorkHours }` |
 | Rust → UI | `timer:remind` | `{ kind: "work" \| "break" \| "resume", tip }` |
 | Rust → UI | `timer:nudge` | — (popup rung, phát lại chuông) |
+| Rust → UI | `pet:walk` | `{ walking, dir }` (điều khiển mèo đi dạo) |
 | Rust → UI | `settings:changed` | toàn bộ object cài đặt |
 | Rust → UI | `stats:changed` | — (cửa sổ thống kê tải lại) |
 | UI → Rust | `complete_break` (hành động chính: bắt đầu nghỉ khi được nhắc, ngược lại là Đã nghỉ), `snooze`, `pause`, `resume_timer` | xem đặc tả §6 |
 | UI → Rust | `get_settings`, `update_settings`, `get_stats`, `get_snapshot`, `get_reminder` | — |
-| UI → Rust | `open_settings`, `open_stats`, `quit` | — |
+| UI → Rust | `open_settings`, `open_stats`, `pet_cat` | — |
 
 #### Phím tắt
 
@@ -482,6 +512,7 @@ gộp với giá trị mặc định, nên tệp cũ hoặc sửa tay vẫn dùn
 | `language` | `en` | `en`, `vi` |
 | `workHours` | `null` | `{start:"09:00", end:"18:00"}`; chỉ nhắc trong khoảng này |
 | `doNotDisturbFullscreen` | `true` | Hoãn nhắc khi ứng dụng toàn màn hình đang bật |
+| `companion` | `"roam"` | `"roam"`, `"corner"`, hoặc `"off"` cho mèo pixel trên màn hình |
 
 ### Dữ liệu và quyền riêng tư
 
@@ -509,7 +540,9 @@ gộp với giá trị mặc định, nên tệp cũ hoặc sửa tay vẫn dùn
 ```
 .
 ├─ src/                     giao diện React
-│  ├─ popup/Popup.tsx       thẻ nhắc với vòng tiến trình và chấm chu kỳ
+│  ├─ popup/Popup.tsx       hoạt ảnh mèo đồng hành & thẻ bóng thoại nhắc nghỉ
+│  ├─ popup/PixelFxOverlay.tsx canvas hiệu ứng pixel (tim, tia sáng & Zzz khi ngủ)
+│  ├─ pixelfx/              hiệu ứng hạt pixel tuỳ biến từ patch-gg/pixelfx
 │  ├─ settings/Settings.tsx các mục cài đặt, áp dụng ngay
 │  ├─ stats/Stats.tsx       thẻ hôm nay, biểu đồ 7 ngày, chuỗi ngày
 │  ├─ store.ts              store Zustand + đăng ký sự kiện Tauri
@@ -519,16 +552,18 @@ gộp với giá trị mặc định, nên tệp cũ hoặc sửa tay vẫn dùn
 │  ├─ src/lib.rs            vòng tick 1 Hz, lệnh IPC, nối tray/autostart
 │  ├─ src/engine.rs         máy trạng thái bộ đếm + unit test
 │  ├─ src/idle.rs           helper nhàn rỗi / toàn màn hình theo nền tảng
-│  ├─ src/windows.rs        đặt popup và quản lý cửa sổ
+│  ├─ src/windows.rs        đặt popup, mèo đi dạo mượt và quản lý cửa sổ
 │  ├─ src/tray.rs           trạng thái icon khay và menu
 │  ├─ src/settings.rs       đọc/lưu/gộp cài đặt
 │  ├─ src/stats.rs          thống kê SQLite và chuỗi ngày
 │  ├─ icons/                icon app + icon khay (working / paused / reminding)
 │  ├─ capabilities/         quyền Tauri tối thiểu cho ba cửa sổ
 │  └─ tauri.conf.json       không mở cửa sổ khi khởi động; cửa sổ tạo khi cần
-├─ docs/banner.svg          banner ở đầu tệp này
+├─ public/
+│  ├─ mascots/              12 sprite mèo mướp SVG 32×32 có thể thay thế
+│  └─ chime.wav             tiếng chuông hai nốt nhẹ
+├─ docs/banner.png          banner ở đầu tệp này
 ├─ installers/              bộ cài Windows đóng gói sẵn (NSIS + MSI)
-├─ public/chime.wav         tiếng chuông hai nốt nhẹ
 └─ BreakBuddy_SPEC.md       đặc tả sản phẩm và kỹ thuật
 ```
 

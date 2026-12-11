@@ -13,7 +13,7 @@ const REMINDING: &[u8] = include_bytes!("../icons/tray-reminding.png");
 
 fn icon(state: &str) -> Option<Image<'static>> {
     let bytes = match state {
-        "pausing" | "paused" => PAUSED,
+        "paused" => PAUSED,
         "reminding" => REMINDING,
         _ => WORKING,
     };
@@ -76,7 +76,7 @@ pub fn init(app: &AppHandle, language: &str) -> tauri::Result<()> {
             "resume" => crate::resume(app),
             "settings" => windows::open_settings(app),
             "stats" => windows::open_stats(app),
-            "quit" => app.exit(0),
+            "quit" => crate::quit_app(app),
             _ => {}
         });
     if let Some(img) = icon("working") {

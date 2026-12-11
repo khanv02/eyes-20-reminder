@@ -21,19 +21,22 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::MacosLauncher;
 
 const SHORTCUT: &str = "CommandOrControl+Shift+B";
+const USAGE_FLUSH_SECS: u64 = 60;
 
 pub struct AppState {
     settings: Mutex<Settings>,
     engine: Mutex<Engine>,
     db: Mutex<stats::Stats>,
     dir: PathBuf,
-    /// SQLite row of the reminder on screen, completed when the user acts.
+    /// SQLite row of the reminder on screen (or snoozed), completed when the user acts.
     session: Mutex<Option<i64>>,
     reminder: Mutex<Option<Reminder>>,
     tray_state: Mutex<&'static str>,
     tip: AtomicUsize,
     /// Local calendar day the stats window was last told about.
     last_day: Mutex<String>,
+    /// Unflushed active seconds `(YYYY-MM-DD, secs)` batched to avoid 1 Hz disk fsyncs.
+    pending_usage: Mutex<(String, u64)>,
 }
 
 #[derive(Clone, Serialize)]
@@ -50,6 +53,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+fn flush_usage(state: &AppState) -> bool {
+    let (date, secs) = {
+        let mut pending = lock(&state.pending_usage);
+        let secs = std::mem::take(&mut pending.1);
+        (pending.0.clone(), secs)
+    };
+    if secs == 0 {
+        return false;
+    }
+    lock(&state.db).add_active_secs_on(&date, secs);
+    true
+}
 
 fn spawn_ticker(app: AppHandle) {
     std::thread::spawn(move || loop {
@@ -65,14 +80,14 @@ fn spawn_ticker(app: AppHandle) {
 fn tick(app: &AppHandle) {
     let state = app.state::<AppState>();
     let settings = lock(&state.settings).clone();
+    let allow_reminders = settings.inside_work_hours();
 
     let (effects, snapshot, credited) = {
         let mut engine = lock(&state.engine);
-        let effects = engine.tick(Instant::now(), idle::idle_seconds());
+        let effects = engine.tick(Instant::now(), idle::idle_seconds(), allow_reminders);
         let credited = engine.take_credited();
         (effects, engine.snapshot(), credited)
     };
-    lock(&state.db).add_active_secs(credited);
 
     // Midnight rollover: the stats window must repaint even if nobody was at the
     // keyboard, so yesterday's column becomes final and today starts at zero.
@@ -82,11 +97,36 @@ fn tick(app: &AppHandle) {
         if *last == today {
             false
         } else {
-            *last = today;
+            *last = today.clone();
             true
         }
     };
-    if day_changed || (credited > 0 && snapshot.active_sec % 60 == 0) {
+
+    let mut flushed = false;
+    if credited > 0 || day_changed {
+        let batch = {
+            let mut pending = lock(&state.pending_usage);
+            if pending.0 != today {
+                let prev = std::mem::replace(&mut *pending, (today.clone(), credited));
+                Some(prev)
+            } else {
+                pending.1 += credited;
+                if pending.1 >= USAGE_FLUSH_SECS || day_changed {
+                    let secs = std::mem::take(&mut pending.1);
+                    Some((pending.0.clone(), secs))
+                } else {
+                    None
+                }
+            }
+        };
+        if let Some((date, secs)) = batch {
+            if secs > 0 {
+                lock(&state.db).add_active_secs_on(&date, secs);
+                flushed = true;
+            }
+        }
+    }
+    if day_changed || flushed {
         let _ = app.emit("stats:changed", ());
     }
 
@@ -112,31 +152,45 @@ fn tick(app: &AppHandle) {
     update_tray(app, &state, &snapshot, &settings);
 }
 
-/// Drives the popup from the snapshot every tick. A card the OS hid, or a show
-/// that failed once, is retried instead of staying lost until the app restarts.
 fn sync_popup(app: &AppHandle, state: &AppState, settings: &Settings, snapshot: &Snapshot) {
-    // Deferring a reminder keeps it armed; it appears as soon as the blocker ends.
-    let allowed = settings.inside_work_hours()
-        && !(settings.do_not_disturb_fullscreen && idle::fullscreen_foreground());
+    let fullscreen = settings.do_not_disturb_fullscreen && idle::fullscreen_foreground();
+    let show_card = snapshot.popup && settings.inside_work_hours() && !fullscreen;
+    let allow_pet = !fullscreen;
+    let can_roam = !snapshot.outside_work_hours && matches!(snapshot.state, "working" | "focus");
 
-    if snapshot.popup && allowed {
-        if let Some(reminder) = lock(&state.reminder).clone() {
-            // Only announce a real transition: the popup chimes on `timer:remind`.
-            if windows::show_popup(app, &settings.popup_corner) {
-                let _ = app.emit("timer:remind", reminder);
-            }
-        }
-        return;
-    }
-
-    if !snapshot.popup {
+    if !snapshot.popup && snapshot.state != "snoozed" {
         *lock(&state.reminder) = None;
         lock(&state.session).take();
     }
-    windows::hide_popup(app);
+
+    if windows::sync_companion(
+        app,
+        show_card,
+        &settings.companion,
+        &settings.popup_corner,
+        allow_pet,
+        can_roam,
+    ) {
+        if let Some(reminder) = lock(&state.reminder).clone() {
+            // Only announce a real transition into Card mode: the popup chimes on `timer:remind`.
+            let _ = app.emit("timer:remind", reminder);
+        }
+    }
+}
+
+fn refresh_ui(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let settings = lock(&state.settings).clone();
+    let snapshot = lock(&state.engine).snapshot();
+    sync_popup(app, &state, &settings, &snapshot);
+    let _ = app.emit("timer:tick", &snapshot);
+    update_tray(app, &state, &snapshot, &settings);
 }
 
 fn record_session(state: &AppState, settings: &Settings, kind: RemindKind, snapshot: &Snapshot) {
+    if lock(&state.session).is_some() {
+        return;
+    }
     let mode = match kind {
         // An eye break during focus is a reminder, not a completed pomodoro cycle.
         RemindKind::Work if snapshot.eye_break => "reminder",
@@ -144,6 +198,7 @@ fn record_session(state: &AppState, settings: &Settings, kind: RemindKind, snaps
         RemindKind::Break => "pomodoro",
         RemindKind::Resume => return,
     };
+    flush_usage(state);
     let id = lock(&state.db).record_reminder(mode, snapshot.active_sec);
     if let Some(id) = id {
         lock(&state.session).replace(id);
@@ -151,6 +206,7 @@ fn record_session(state: &AppState, settings: &Settings, kind: RemindKind, snaps
 }
 
 fn complete_session(state: &AppState) {
+    flush_usage(state);
     if let Some(id) = lock(&state.session).take() {
         lock(&state.db).complete(id);
     }
@@ -159,33 +215,43 @@ fn complete_session(state: &AppState) {
 fn update_tray(app: &AppHandle, state: &AppState, snapshot: &Snapshot, settings: &Settings) {
     let icon = if snapshot.popup {
         "reminding"
-    } else if snapshot.state == "paused" {
+    } else if snapshot.state == "paused" || snapshot.outside_work_hours {
         "paused"
     } else {
         "working"
     };
-    let mut current = lock(&state.tray_state);
-    if *current != icon {
-        *current = icon;
+    let changed = {
+        let mut current = lock(&state.tray_state);
+        if *current != icon {
+            *current = icon;
+            true
+        } else {
+            false
+        }
+    };
+    if changed {
         tray::set_state(app, icon);
     }
-    drop(current);
 
     let vi = settings.language == "vi";
     let clock = mmss(snapshot.remaining_sec);
-    let text = match snapshot.state {
-        "reminding" | "breakPrompt" | "resumePrompt" => {
-            if vi { "Đến giờ nghỉ ✨" } else { "Time for a break ✨" }.to_string()
-        }
-        "snoozed" => {
-            if vi { format!("Nhắc lại sau {clock}") } else { format!("Reminding again in {clock}") }
-        }
-        "break" => {
-            if vi { format!("Đang nghỉ {clock}") } else { format!("On a break {clock}") }
-        }
-        "paused" => if vi { "Đang tạm dừng".to_string() } else { "Paused".to_string() },
-        _ => {
-            if vi { format!("Nghỉ sau {clock}") } else { format!("Break in {clock}") }
+    let text = if !snapshot.popup && snapshot.outside_work_hours && snapshot.state != "paused" {
+        if vi { "Ngoài giờ làm việc".to_string() } else { "Outside work hours".to_string() }
+    } else {
+        match snapshot.state {
+            "reminding" | "breakPrompt" | "resumePrompt" => {
+                if vi { "Đến giờ nghỉ ✨" } else { "Time for a break ✨" }.to_string()
+            }
+            "snoozed" => {
+                if vi { format!("Nhắc lại sau {clock}") } else { format!("Reminding again in {clock}") }
+            }
+            "break" => {
+                if vi { format!("Đang nghỉ {clock}") } else { format!("On a break {clock}") }
+            }
+            "paused" => if vi { "Đang tạm dừng".to_string() } else { "Paused".to_string() },
+            _ => {
+                if vi { format!("Nghỉ sau {clock}") } else { format!("Break in {clock}") }
+            }
         }
     };
     tray::set_tooltip(app, &format!("BreakBuddy — {text}"));
@@ -205,7 +271,7 @@ pub fn finish(app: &AppHandle) {
         complete_session(&state);
         let _ = app.emit("stats:changed", ());
     }
-    windows::hide_popup(app);
+    refresh_ui(app);
 }
 
 pub fn pause_for(app: &AppHandle, minutes: Option<u64>) {
@@ -215,44 +281,62 @@ pub fn pause_for(app: &AppHandle, minutes: Option<u64>) {
         None => Instant::now() + until_tomorrow(),
     };
     lock(&state.engine).pause(Some(until));
-    windows::hide_popup(app);
+    refresh_ui(app);
 }
 
 pub fn resume(app: &AppHandle) {
     lock(&app.state::<AppState>().engine).resume();
+    refresh_ui(app);
+}
+
+pub fn quit_app(app: &AppHandle) {
+    flush_usage(&app.state::<AppState>());
+    app.exit(0);
 }
 
 fn until_tomorrow() -> Duration {
-    use chrono::{Local, TimeZone};
-    let now = Local::now();
-    let midnight = (now + chrono::Duration::days(1))
-        .date_naive()
-        .and_hms_opt(0, 0, 0)
-        .unwrap_or_else(|| now.naive_local());
-    let target = Local.from_local_datetime(&midnight).single().unwrap_or(now);
+    duration_until_tomorrow(chrono::Local::now())
+}
+
+fn duration_until_tomorrow<Tz: chrono::TimeZone>(now: chrono::DateTime<Tz>) -> Duration {
+    let Some(tomorrow) = now.date_naive().succ_opt() else {
+        return Duration::from_secs(3600);
+    };
+    let midnight = tomorrow.and_hms_opt(0, 0, 0).expect("00:00:00 is always valid");
+    let target = now
+        .timezone()
+        .from_local_datetime(&midnight)
+        .earliest()
+        .or_else(|| {
+            tomorrow
+                .and_hms_opt(1, 0, 0)
+                .and_then(|dt| now.timezone().from_local_datetime(&dt).earliest())
+        })
+        .unwrap_or_else(|| now.clone() + chrono::Duration::hours(24));
     (target - now).to_std().unwrap_or(Duration::from_secs(3600))
 }
 
 // ---- IPC commands -----------------------------------------------------------
 
 #[tauri::command]
-fn complete_break(app: AppHandle) {
+async fn complete_break(app: AppHandle) {
     finish(&app);
 }
 
 #[tauri::command]
-fn snooze(app: AppHandle, state: State<'_, AppState>, minutes: u64) {
+async fn snooze(app: AppHandle, state: State<'_, AppState>, minutes: u64) -> Result<(), ()> {
     lock(&state.engine).snooze(Instant::now(), minutes.clamp(1, 24 * 60));
-    windows::hide_popup(&app);
+    refresh_ui(&app);
+    Ok(())
 }
 
 #[tauri::command]
-fn pause(app: AppHandle, minutes: Option<u64>) {
+async fn pause(app: AppHandle, minutes: Option<u64>) {
     pause_for(&app, minutes);
 }
 
 #[tauri::command]
-fn resume_timer(app: AppHandle) {
+async fn resume_timer(app: AppHandle) {
     resume(&app);
 }
 
@@ -262,7 +346,7 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
 }
 
 #[tauri::command]
-fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serde_json::Value) -> Settings {
+async fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serde_json::Value) -> Result<Settings, ()> {
     let (next, language_changed) = {
         let mut settings = lock(&state.settings);
         let before = settings.language.clone();
@@ -276,11 +360,13 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, patch: serde_json
         tray::set_language(&app, &next.language);
     }
     let _ = app.emit("settings:changed", &next);
-    next
+    refresh_ui(&app);
+    Ok(next)
 }
 
 #[tauri::command]
 fn get_stats(state: State<'_, AppState>) -> Result<stats::StatsPayload, String> {
+    flush_usage(&state);
     lock(&state.db).payload().map_err(|err| err.to_string())
 }
 
@@ -295,18 +381,18 @@ fn get_reminder(state: State<'_, AppState>) -> Option<Reminder> {
 }
 
 #[tauri::command]
-fn open_settings(app: AppHandle) {
+async fn open_settings(app: AppHandle) {
     windows::open_settings(&app);
 }
 
 #[tauri::command]
-fn open_stats(app: AppHandle) {
+async fn open_stats(app: AppHandle) {
     windows::open_stats(&app);
 }
 
 #[tauri::command]
-fn quit(app: AppHandle) {
-    app.exit(0);
+async fn pet_cat(app: AppHandle) {
+    windows::pause_walk(&app);
 }
 
 fn apply_autostart(app: &AppHandle, enabled: bool) {
@@ -326,10 +412,7 @@ pub fn run() {
     tauri::Builder::default()
         // Must be registered first: a second launch hands over to this instance.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(win) = app.get_webview_window(windows::SETTINGS_LABEL) {
-                let _ = win.show();
-                let _ = win.set_focus();
-            }
+            windows::open_settings(app);
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(
@@ -353,7 +436,7 @@ pub fn run() {
             get_reminder,
             open_settings,
             open_stats,
-            quit
+            pet_cat
         ])
         .setup(|app| {
             use tauri_plugin_global_shortcut::GlobalShortcutExt;
@@ -367,6 +450,7 @@ pub fn run() {
             }
             let db = stats::Stats::open(&db_path)?;
             let engine = Engine::new(settings.engine_config(), Instant::now());
+            let today = chrono::Local::now().date_naive().to_string();
 
             app.manage(AppState {
                 settings: Mutex::new(settings.clone()),
@@ -377,7 +461,8 @@ pub fn run() {
                 reminder: Mutex::new(None),
                 tray_state: Mutex::new("working"),
                 tip: AtomicUsize::new(0),
-                last_day: Mutex::new(chrono::Local::now().date_naive().to_string()),
+                last_day: Mutex::new(today.clone()),
+                pending_usage: Mutex::new((today, 0)),
             });
 
             tray::init(&handle, &settings.language)?;
@@ -385,6 +470,7 @@ pub fn run() {
             if let Err(err) = handle.global_shortcut().register(SHORTCUT) {
                 eprintln!("global shortcut: {err}");
             }
+            refresh_ui(&handle);
             spawn_ticker(handle);
             Ok(())
         })
@@ -392,3 +478,22 @@ pub fn run() {
         .expect("BreakBuddy failed to start");
 }
 
+#[cfg(test)]
+mod tests {
+    use super::duration_until_tomorrow;
+    use chrono::{FixedOffset, TimeZone};
+
+    #[test]
+    fn until_tomorrow_computes_calendar_midnight() {
+        let tz = FixedOffset::east_opt(7 * 3600).unwrap();
+
+        let noon = tz.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+        assert_eq!(duration_until_tomorrow(noon).as_secs(), 12 * 3600);
+
+        let late = tz.with_ymd_and_hms(2026, 6, 15, 23, 30, 0).unwrap();
+        assert_eq!(duration_until_tomorrow(late).as_secs(), 30 * 60);
+
+        let early = tz.with_ymd_and_hms(2026, 6, 15, 0, 15, 0).unwrap();
+        assert_eq!(duration_until_tomorrow(early).as_secs(), 23 * 3600 + 45 * 60);
+    }
+}
