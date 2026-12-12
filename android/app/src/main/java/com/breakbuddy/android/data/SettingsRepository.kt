@@ -16,42 +16,13 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
 
 class SettingsRepository(private val context: Context) {
 
-    val settingsFlow: Flow<Settings> = context.settingsDataStore.data.map { prefs ->
-        Settings(
-            workMinutes = prefs[KEY_WORK_MINUTES] ?: 20,
-            naturalBreakSec = prefs[KEY_NATURAL_BREAK_SEC] ?: 300,
-            snoozeEnabled = prefs[KEY_SNOOZE_ENABLED] ?: true,
-            snoozeMinutes = prefs[KEY_SNOOZE_MINUTES] ?: 5,
-            sound = prefs[KEY_SOUND] ?: true,
-            vibration = prefs[KEY_VIBRATION] ?: true,
-            autostart = prefs[KEY_AUTOSTART] ?: true,
-            workHoursEnabled = prefs[KEY_WORK_HOURS_ENABLED] ?: false,
-            workHoursStart = prefs[KEY_WORK_HOURS_START] ?: "09:00",
-            workHoursEnd = prefs[KEY_WORK_HOURS_END] ?: "18:00",
-            language = prefs[KEY_LANGUAGE] ?: "system",
-            theme = prefs[KEY_THEME] ?: "system",
-        ).sanitized()
-    }
+    val settingsFlow: Flow<Settings> = context.settingsDataStore.data.map { it.toSettings() }
 
     suspend fun current(): Settings = settingsFlow.first()
 
     suspend fun update(transform: (Settings) -> Settings) {
         context.settingsDataStore.edit { prefs ->
-            val current = Settings(
-                workMinutes = prefs[KEY_WORK_MINUTES] ?: 20,
-                naturalBreakSec = prefs[KEY_NATURAL_BREAK_SEC] ?: 300,
-                snoozeEnabled = prefs[KEY_SNOOZE_ENABLED] ?: true,
-                snoozeMinutes = prefs[KEY_SNOOZE_MINUTES] ?: 5,
-                sound = prefs[KEY_SOUND] ?: true,
-                vibration = prefs[KEY_VIBRATION] ?: true,
-                autostart = prefs[KEY_AUTOSTART] ?: true,
-                workHoursEnabled = prefs[KEY_WORK_HOURS_ENABLED] ?: false,
-                workHoursStart = prefs[KEY_WORK_HOURS_START] ?: "09:00",
-                workHoursEnd = prefs[KEY_WORK_HOURS_END] ?: "18:00",
-                language = prefs[KEY_LANGUAGE] ?: "system",
-                theme = prefs[KEY_THEME] ?: "system",
-            )
-            val next = transform(current).sanitized()
+            val next = transform(prefs.toSettings()).sanitized()
             prefs[KEY_WORK_MINUTES] = next.workMinutes
             prefs[KEY_NATURAL_BREAK_SEC] = next.naturalBreakSec
             prefs[KEY_SNOOZE_ENABLED] = next.snoozeEnabled
@@ -66,6 +37,21 @@ class SettingsRepository(private val context: Context) {
             prefs[KEY_THEME] = next.theme
         }
     }
+
+    private fun Preferences.toSettings(): Settings = Settings(
+        workMinutes = this[KEY_WORK_MINUTES] ?: 20,
+        naturalBreakSec = this[KEY_NATURAL_BREAK_SEC] ?: 300,
+        snoozeEnabled = this[KEY_SNOOZE_ENABLED] ?: true,
+        snoozeMinutes = this[KEY_SNOOZE_MINUTES] ?: 5,
+        sound = this[KEY_SOUND] ?: true,
+        vibration = this[KEY_VIBRATION] ?: true,
+        autostart = this[KEY_AUTOSTART] ?: true,
+        workHoursEnabled = this[KEY_WORK_HOURS_ENABLED] ?: false,
+        workHoursStart = this[KEY_WORK_HOURS_START] ?: "09:00",
+        workHoursEnd = this[KEY_WORK_HOURS_END] ?: "18:00",
+        language = this[KEY_LANGUAGE] ?: "system",
+        theme = this[KEY_THEME] ?: "system",
+    ).sanitized()
 
     private companion object {
         val KEY_WORK_MINUTES = intPreferencesKey("work_minutes")

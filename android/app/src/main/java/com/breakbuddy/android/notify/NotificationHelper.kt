@@ -25,6 +25,7 @@ import com.breakbuddy.android.ui.MainActivity
 object NotificationHelper {
     const val ID_STATUS = 1001
     const val ID_REMINDER = 1002
+    const val ID_TEST_REMINDER = 1003
 
     private const val CHANNEL_STATUS = "timer_status"
     private const val CHANNEL_REMIND_SOUND_VIBE = "reminder_sound_vibe"
@@ -45,9 +46,9 @@ object NotificationHelper {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun ensureChannels(context: Context) {
+    fun ensureChannels(context: Context, language: String = "system") {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        val localized = LocaleHelper.localizedContext(context, "system")
+        val localized = LocaleHelper.localizedContext(context, language)
 
         val statusChannel = NotificationChannel(
             CHANNEL_STATUS,
@@ -60,7 +61,6 @@ object NotificationHelper {
             setSound(null, null)
         }
 
-        val remindName = localized.getString(R.string.channel_remind_name)
         val remindDesc = localized.getString(R.string.channel_remind_desc)
         val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val audioAttrs = AudioAttributes.Builder()
@@ -68,8 +68,8 @@ object NotificationHelper {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        fun remindChannel(id: String, sound: Boolean, vibe: Boolean) =
-            NotificationChannel(id, remindName, NotificationManager.IMPORTANCE_HIGH).apply {
+        fun remindChannel(id: String, nameRes: Int, sound: Boolean, vibe: Boolean) =
+            NotificationChannel(id, localized.getString(nameRes), NotificationManager.IMPORTANCE_HIGH).apply {
                 description = remindDesc
                 setShowBadge(true)
                 if (sound) {
@@ -86,12 +86,35 @@ object NotificationHelper {
         nm.createNotificationChannels(
             listOf(
                 statusChannel,
-                remindChannel(CHANNEL_REMIND_SOUND_VIBE, sound = true, vibe = true),
-                remindChannel(CHANNEL_REMIND_SOUND, sound = true, vibe = false),
-                remindChannel(CHANNEL_REMIND_VIBE, sound = false, vibe = true),
-                remindChannel(CHANNEL_REMIND_SILENT, sound = false, vibe = false),
+                remindChannel(CHANNEL_REMIND_SOUND_VIBE, R.string.channel_remind_sound_vibe, sound = true, vibe = true),
+                remindChannel(CHANNEL_REMIND_SOUND, R.string.channel_remind_sound, sound = true, vibe = false),
+                remindChannel(CHANNEL_REMIND_VIBE, R.string.channel_remind_vibe, sound = false, vibe = true),
+                remindChannel(CHANNEL_REMIND_SILENT, R.string.channel_remind_silent, sound = false, vibe = false),
             ),
         )
+    }
+
+    fun statusText(
+        loc: Context,
+        snapshot: EngineSnapshot,
+        showSeconds: Boolean = true,
+    ): String = when (snapshot.state) {
+        EngineState.REMINDING -> loc.getString(R.string.status_reminding)
+        EngineState.PAUSED_MANUAL -> loc.getString(R.string.status_paused)
+        EngineState.PAUSED_SCREEN_OFF -> loc.getString(R.string.status_paused_screen_off)
+        EngineState.OUTSIDE_WORK_HOURS -> loc.getString(R.string.status_outside_hours)
+        EngineState.SNOOZED -> if (showSeconds) {
+            loc.getString(R.string.status_snoozed, LocaleHelper.formatMmSs(snapshot.remainingSec))
+        } else {
+            val mins = ((snapshot.remainingSec + 59L) / 60L).coerceAtLeast(1L)
+            loc.getString(R.string.status_snoozed_min, mins)
+        }
+        EngineState.WORKING -> if (showSeconds) {
+            loc.getString(R.string.status_working, LocaleHelper.formatMmSs(snapshot.remainingSec))
+        } else {
+            val mins = ((snapshot.remainingSec + 59L) / 60L).coerceAtLeast(1L)
+            loc.getString(R.string.status_working_min, mins)
+        }
     }
 
     fun buildStatusNotification(
@@ -100,15 +123,7 @@ object NotificationHelper {
         settings: Settings,
     ): Notification {
         val loc = LocaleHelper.localizedContext(context, settings.language)
-        val clock = LocaleHelper.formatMmSs(snapshot.remainingSec)
-        val text = when (snapshot.state) {
-            EngineState.REMINDING -> loc.getString(R.string.status_reminding)
-            EngineState.PAUSED_MANUAL -> loc.getString(R.string.status_paused)
-            EngineState.PAUSED_SCREEN_OFF -> loc.getString(R.string.status_paused_screen_off)
-            EngineState.OUTSIDE_WORK_HOURS -> loc.getString(R.string.status_outside_hours)
-            EngineState.SNOOZED -> loc.getString(R.string.status_snoozed, clock)
-            EngineState.WORKING -> loc.getString(R.string.status_working, clock)
-        }
+        val text = statusText(loc, snapshot, showSeconds = false)
 
         val actionLabel: String
         val actionIntent: PendingIntent
@@ -146,9 +161,10 @@ object NotificationHelper {
         tipKey: String,
         settings: Settings,
         isNudge: Boolean,
+        isTest: Boolean = false,
     ) {
         if (!hasNotificationPermission(context)) return
-        ensureChannels(context)
+        ensureChannels(context, settings.language)
 
         val loc = LocaleHelper.localizedContext(context, settings.language)
         val channelId = when {
@@ -163,8 +179,8 @@ object NotificationHelper {
 
         val doneIntent = NotificationActionReceiver.pendingIntent(
             context,
-            NotificationActionReceiver.ACTION_DONE,
-            301,
+            if (isTest) NotificationActionReceiver.ACTION_DISMISS_TEST else NotificationActionReceiver.ACTION_DONE,
+            if (isTest) 303 else 301,
         )
 
         val builder = NotificationCompat.Builder(context, channelId)
@@ -175,8 +191,8 @@ object NotificationHelper {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setOngoing(true)
-            .setAutoCancel(false)
+            .setOngoing(!isTest)
+            .setAutoCancel(isTest)
             .setOnlyAlertOnce(false)
             .setContentIntent(openAppPendingIntent(context))
             .addAction(0, loc.getString(R.string.remind_done), doneIntent)
@@ -184,8 +200,8 @@ object NotificationHelper {
         if (settings.snoozeEnabled) {
             val snoozeIntent = NotificationActionReceiver.pendingIntent(
                 context,
-                NotificationActionReceiver.ACTION_SNOOZE,
-                302,
+                if (isTest) NotificationActionReceiver.ACTION_DISMISS_TEST else NotificationActionReceiver.ACTION_SNOOZE,
+                if (isTest) 304 else 302,
             )
             builder.addAction(
                 0,
@@ -195,12 +211,13 @@ object NotificationHelper {
         }
 
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        if (isNudge) {
-            // Cancel before re-posting so Android plays the nudge chime/vibration cleanly.
-            nm.cancel(ID_REMINDER)
+        val notifyId = if (isTest) ID_TEST_REMINDER else ID_REMINDER
+        if (isNudge || isTest) {
+            // Cancel before re-posting so Android plays the chime/vibration cleanly.
+            nm.cancel(notifyId)
         }
         try {
-            nm.notify(ID_REMINDER, builder.build())
+            nm.notify(notifyId, builder.build())
         } catch (_: SecurityException) {
             // Permission may have been revoked between check and notify.
         }
@@ -208,6 +225,10 @@ object NotificationHelper {
 
     fun dismissReminder(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.cancel(ID_REMINDER)
+    }
+
+    fun dismissTestReminder(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(ID_TEST_REMINDER)
     }
 
     fun updateStatusNotification(

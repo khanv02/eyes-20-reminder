@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.breakbuddy.android.BreakBuddyApp
 import com.breakbuddy.android.data.Settings
@@ -37,34 +38,59 @@ class BreakBuddyService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var engine: TimerEngine
     private var settings: Settings = Settings()
+    private var settingsLoaded = false
     private var tickerJob: Job? = null
     private var screenReceiver: ScreenStateReceiver? = null
-    private var lastNotificationSec: Long = -1L
+    private var lastNotificationMin: Long = -1L
     private var lastNotificationState: EngineState? = null
     private var lastNotificationLang: String = ""
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         engine = TimerEngine(initialElapsedMs = SystemClock.elapsedRealtime())
-        NotificationHelper.ensureChannels(this)
+        NotificationHelper.ensureChannels(this, settings.language)
 
         val app = applicationContext as BreakBuddyApp
         scope.launch {
             app.settingsRepository.settingsFlow.collect { next ->
+                val firstLoad = !settingsLoaded
                 settings = next
+                settingsLoaded = true
                 engine.updateConfig(next.toEngineConfig())
-                publishState(forceNotification = true)
+                NotificationHelper.ensureChannels(this@BreakBuddyService, next.language)
+                if (firstLoad) {
+                    reconcileScreenState()
+                } else {
+                    publishState(forceNotification = true)
+                }
             }
         }
 
         registerScreenReceiver()
         startInForeground()
-        reconcileScreenState()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
-        when (intent?.action) {
+        val action = intent?.action
+        scope.launch {
+            if (!settingsLoaded) {
+                val loaded = (applicationContext as BreakBuddyApp).settingsRepository.current()
+                if (!settingsLoaded) {
+                    settings = loaded
+                    settingsLoaded = true
+                    engine.updateConfig(loaded.toEngineConfig())
+                    NotificationHelper.ensureChannels(this@BreakBuddyService, loaded.language)
+                }
+            }
+            handleCommandAction(action)
+        }
+        return START_STICKY
+    }
+
+    private fun handleCommandAction(action: String?) {
+        when (action) {
             NotificationActionReceiver.ACTION_DONE -> {
                 val effects = engine.completeBreak(
                     nowElapsedMs = SystemClock.elapsedRealtime(),
@@ -100,10 +126,11 @@ class BreakBuddyService : Service() {
                     tipKey = "lookAway",
                     settings = settings,
                     isNudge = false,
+                    isTest = true,
                 )
             }
 
-            ACTION_CHECK_SCREEN_OFF_BREAK -> {
+            NotificationActionReceiver.ACTION_CHECK_SCREEN_OFF_BREAK -> {
                 val effects = engine.checkScreenOffNaturalBreak(SystemClock.elapsedRealtime())
                 handleEffects(effects)
                 publishState(forceNotification = true)
@@ -111,10 +138,10 @@ class BreakBuddyService : Service() {
 
             else -> reconcileScreenState()
         }
-        return START_STICKY
     }
 
     override fun onDestroy() {
+        isRunning = false
         cancelScreenOffBreakAlarm()
         tickerJob?.cancel()
         screenReceiver?.let {
@@ -130,15 +157,21 @@ class BreakBuddyService : Service() {
     private fun startInForeground() {
         val snap = engine.snapshot(SystemClock.elapsedRealtime())
         val notification = NotificationHelper.buildStatusNotification(this, snap, settings)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NotificationHelper.ID_STATUS,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-            )
-        } else {
-            startForeground(NotificationHelper.ID_STATUS, notification)
+        val started = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NotificationHelper.ID_STATUS,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                )
+            } else {
+                startForeground(NotificationHelper.ID_STATUS, notification)
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "startForeground failed", err)
+            stopSelf()
         }
+        if (started.isFailure) return
     }
 
     private fun registerScreenReceiver() {
@@ -239,13 +272,19 @@ class BreakBuddyService : Service() {
         val snap = engine.snapshot(SystemClock.elapsedRealtime())
         _uiState.value = snap
 
+        val displayMin = if (snap.state == EngineState.WORKING || snap.state == EngineState.SNOOZED) {
+            ((snap.remainingSec + 59L) / 60L).coerceAtLeast(1L)
+        } else {
+            -1L
+        }
+
         val changed = forceNotification ||
-            snap.remainingSec != lastNotificationSec ||
+            displayMin != lastNotificationMin ||
             snap.state != lastNotificationState ||
             settings.language != lastNotificationLang
 
         if (changed) {
-            lastNotificationSec = snap.remainingSec
+            lastNotificationMin = displayMin
             lastNotificationState = snap.state
             lastNotificationLang = settings.language
             NotificationHelper.updateStatusNotification(this, snap, settings)
@@ -275,37 +314,44 @@ class BreakBuddyService : Service() {
         am.cancel(screenOffAlarmPendingIntent())
     }
 
-    private fun screenOffAlarmPendingIntent(): PendingIntent {
-        val intent = Intent(this, BreakBuddyService::class.java).apply {
-            action = ACTION_CHECK_SCREEN_OFF_BREAK
-        }
-        return PendingIntent.getService(
+    private fun screenOffAlarmPendingIntent(): PendingIntent =
+        NotificationActionReceiver.pendingIntent(
             this,
+            NotificationActionReceiver.ACTION_CHECK_SCREEN_OFF_BREAK,
             401,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    }
 
     companion object {
+        private const val TAG = "BreakBuddyService"
         const val ACTION_PAUSE_60 = "com.breakbuddy.android.ACTION_PAUSE_60"
         const val ACTION_PAUSE_TOMORROW = "com.breakbuddy.android.ACTION_PAUSE_TOMORROW"
         const val ACTION_TEST_REMINDER = "com.breakbuddy.android.ACTION_TEST_REMINDER"
-        private const val ACTION_CHECK_SCREEN_OFF_BREAK = "com.breakbuddy.android.ACTION_CHECK_SCREEN_OFF_BREAK"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
 
         private val _uiState = MutableStateFlow(EngineSnapshot(EngineState.WORKING, 0L, 1200L, 0f, null))
         val uiState: StateFlow<EngineSnapshot> = _uiState.asStateFlow()
 
         fun start(context: Context) {
             val intent = Intent(context, BreakBuddyService::class.java)
-            ContextCompat.startForegroundService(context, intent)
+            runCatching {
+                ContextCompat.startForegroundService(context, intent)
+            }.onFailure { err ->
+                Log.w(TAG, "startForegroundService failed", err)
+            }
         }
 
         fun dispatchAction(context: Context, action: String) {
             val intent = Intent(context, BreakBuddyService::class.java).apply {
                 this.action = action
             }
-            ContextCompat.startForegroundService(context, intent)
+            runCatching {
+                ContextCompat.startForegroundService(context, intent)
+            }.onFailure { err ->
+                Log.w(TAG, "dispatchAction($action) failed", err)
+            }
         }
     }
 }

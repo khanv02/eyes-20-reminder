@@ -116,7 +116,8 @@ class TimerEngine(
         val offAt = screenOffAtMs
         if (offAt != null) {
             screenOffAtMs = null
-            val awaySec = ((nowElapsedMs - offAt) / 1000L).coerceAtLeast(0L)
+            val awayMs = (nowElapsedMs - offAt).coerceAtLeast(0L)
+            val awaySec = awayMs / 1000L
             if (awaySec >= config.naturalBreakSec) {
                 activeSec = 0L
                 if (state == EngineState.REMINDING || state == EngineState.SNOOZED) {
@@ -126,8 +127,17 @@ class TimerEngine(
                 if (state != EngineState.PAUSED_MANUAL) {
                     state = if (insideWorkHours) EngineState.WORKING else EngineState.OUTSIDE_WORK_HOURS
                 }
-            } else if (state == EngineState.PAUSED_SCREEN_OFF) {
-                state = if (insideWorkHours) EngineState.WORKING else EngineState.OUTSIDE_WORK_HOURS
+            } else {
+                // Freeze snooze/nudge deadlines during short screen-off periods so they
+                // only count unlocked screen-on time.
+                if (state == EngineState.SNOOZED) {
+                    snoozeUntilMs = snoozeUntilMs?.plus(awayMs)
+                } else if (state == EngineState.REMINDING) {
+                    remindedAtMs = remindedAtMs?.plus(awayMs)
+                    lastNudgeAtMs = lastNudgeAtMs?.plus(awayMs)
+                } else if (state == EngineState.PAUSED_SCREEN_OFF) {
+                    state = if (insideWorkHours) EngineState.WORKING else EngineState.OUTSIDE_WORK_HOURS
+                }
             }
             lastTickMs = nowElapsedMs
             if (state != EngineState.SNOOZED && state != EngineState.REMINDING) {
@@ -161,10 +171,21 @@ class TimerEngine(
         // 6. Active unlocked screen-on counting / snooze / nudge.
         when (state) {
             EngineState.WORKING -> {
-                val deltaSec = lastTickMs
-                    ?.let { ((nowElapsedMs - it) / 1000L).coerceIn(0L, MAX_TICK_DELTA_SEC) }
-                    ?: 1L
-                lastTickMs = nowElapsedMs
+                val prev = lastTickMs
+                val deltaSec = if (prev == null) {
+                    lastTickMs = nowElapsedMs
+                    1L
+                } else {
+                    val rawSec = (nowElapsedMs - prev).coerceAtLeast(0L) / 1000L
+                    if (rawSec > MAX_TICK_DELTA_SEC) {
+                        lastTickMs = nowElapsedMs
+                        MAX_TICK_DELTA_SEC
+                    } else {
+                        // Preserve sub-second remainder so OS timer jitter never drifts slow.
+                        lastTickMs = prev + rawSec * 1000L
+                        rawSec
+                    }
+                }
                 activeSec += deltaSec
                 if (activeSec >= config.workSec) {
                     triggerReminder(nowElapsedMs, effects)

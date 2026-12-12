@@ -4,16 +4,21 @@
     <!-- Notification channels -->
     <string name="channel_status_name">Trạng thái bộ đếm</string>
     <string name="channel_status_desc">Thông báo im lặng hiển thị thời gian còn lại khi màn hình bật</string>
-    <string name="channel_remind_name">Nhắc nghỉ mắt</string>
+    <string name="channel_remind_sound_vibe">Nhắc nghỉ mắt (Âm thanh &amp; rung)</string>
+    <string name="channel_remind_sound">Nhắc nghỉ mắt (Chỉ âm thanh)</string>
+    <string name="channel_remind_vibe">Nhắc nghỉ mắt (Chỉ rung)</string>
+    <string name="channel_remind_silent">Nhắc nghỉ mắt (Im lặng)</string>
     <string name="channel_remind_desc">Thông báo Pop Cat nhắc nghỉ mắt mỗi 20 phút</string>
 
     <!-- Status notification & states -->
     <string name="status_working">Nghỉ sau %1$s</string>
+    <string name="status_working_min">Nghỉ sau %1$d phút</string>
     <string name="status_paused">Đang tạm dừng</string>
     <string name="status_paused_screen_off">Tạm dừng khi tắt màn hình</string>
     <string name="status_outside_hours">Ngoài giờ làm việc</string>
     <string name="status_reminding">Đến giờ nghỉ mắt!</string>
     <string name="status_snoozed">Nhắc lại · %1$s</string>
+    <string name="status_snoozed_min">Nhắc lại · %1$d phút</string>
 
     <!-- Reminder notification -->
     <string name="remind_title">Bạn đã dùng điện thoại %1$d phút rồi</string>
@@ -25,6 +30,7 @@
     <string name="tip_shoulders">Thả lỏng và xoay vai vài vòng</string>
 
     <!-- Quick controls -->
+    <string name="action_pause">Tạm dừng ▾</string>
     <string name="action_pause_30">Tạm dừng 30p</string>
     <string name="action_pause_60">Tạm dừng 1h</string>
     <string name="action_pause_tomorrow">Đến mai</string>

@@ -120,7 +120,7 @@ export default function Popup() {
       return () => window.clearTimeout(sitId);
     }
     setWalkPhase("idle");
-  }, [petWalk.walking, isCard, petted, sleeping]);
+  }, [petWalk.walking, isCard, petted, dragging, sleeping]);
 
   useEffect(() => {
     if (!sleeping || isCard || petted) {

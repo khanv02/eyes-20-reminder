@@ -239,32 +239,41 @@ impl Engine {
     }
 
     pub fn tick(&mut self, now: Instant, idle_secs: u64, allow_reminders: bool) -> Vec<Effect> {
-        let dt = now.saturating_duration_since(self.last).as_secs();
-        self.last = now;
         self.outside_work_hours = !allow_reminders;
         let mut fx = Vec::new();
 
         if let Some(until) = self.pause_until {
             if now < until {
+                self.last = now;
                 return fx;
             }
             self.pause_until = None;
         }
 
+        let raw_dt = now.saturating_duration_since(self.last).as_secs();
         // Sleep/wake or a stalled loop: treat the gap as away time.
-        if dt >= self.cfg.natural_sec {
+        if raw_dt >= self.cfg.natural_sec {
             self.reset(now);
             return fx;
         }
-        let dt = dt.min(MAX_TICK_SECS);
+        let dt = if raw_dt > MAX_TICK_SECS {
+            self.last = now;
+            MAX_TICK_SECS
+        } else {
+            // Advance only by whole counted seconds so sub-second timer jitter never drifts slow.
+            self.last += Duration::from_secs(raw_dt);
+            raw_dt
+        };
 
         // Reminder / snooze are shared by both modes.
         match self.state {
             State::Reminding => {
+                self.last = now;
                 self.tick_reminding(now, idle_secs, allow_reminders, &mut fx);
                 return fx;
             }
             State::Snoozed => {
+                self.last = now;
                 if allow_reminders && self.snooze_until.is_some_and(|t| now >= t) {
                     let eye = self.eye_break;
                     self.enter_reminding(now, &mut fx, eye);
@@ -877,6 +886,22 @@ mod tests {
         assert_eq!(e.state(), State::Working);
         assert!(e.snapshot().outside_work_hours);
         assert_eq!(e.take_credited(), 65);
+    }
+
+    #[test]
+    fn sub_second_jitter_does_not_drift_slow() {
+        let (mut e, t0) = engine(false);
+        e.set_config(Config { work_sec: 5, ..Config::default() });
+        let mut t = t0;
+        for _ in 0..3 {
+            t += Duration::from_millis(1250);
+            assert!(e.tick(t, 0, true).is_empty());
+        }
+        t += Duration::from_millis(1250); // 4 * 1250ms = 5000ms total
+        let fx = e.tick(t, 0, true);
+        assert_eq!(e.snapshot().active_sec, 5);
+        assert_eq!(e.state(), State::Reminding);
+        assert_eq!(fx, vec![Effect::Show(RemindKind::Work)]);
     }
 }
 

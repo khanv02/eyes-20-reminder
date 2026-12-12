@@ -35,31 +35,81 @@ jobs:
           sed -i 's/\r$//' android/gradlew
           chmod +x android/gradlew
 
-      - name: Run unit tests and build release APK
+      - name: Resolve release version and tag
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && -n "${INPUT_TAG}" ]]; then
+            TAG="${INPUT_TAG}"
+          fi
+          if [[ ! "$TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid release tag: $TAG" >&2
+            exit 1
+          fi
+          VERSION="${TAG#android-v}"
+          if [[ "$VERSION" == "$TAG" || -z "$VERSION" ]]; then
+            VERSION="0.1.0"
+          fi
+          if [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[3]}"
+            VERSION_CODE=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
+            if (( VERSION_CODE < 1 )); then
+              VERSION_CODE=1
+            fi
+          else
+            VERSION_CODE="${GITHUB_RUN_NUMBER:-1}"
+          fi
+          {
+            echo "RELEASE_TAG=${TAG}"
+            echo "ANDROID_VERSION_NAME=${VERSION}"
+            echo "ANDROID_VERSION_CODE=${VERSION_CODE}"
+          } >> "$GITHUB_ENV"
+
+      - name: Run unit tests
         working-directory: android
-        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Decode Android release keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -z "${ANDROID_KEYSTORE_BASE64}" || -z "${ANDROID_KEYSTORE_PASSWORD}" || -z "${ANDROID_KEY_ALIAS}" || -z "${ANDROID_KEY_PASSWORD}" ]]; then
+            echo "::warning::ANDROID_KEYSTORE_* secrets not set; falling back to debug keystore (in-place upgrades between CI builds require reinstalling until secrets are added)."
+            exit 0
+          fi
+          KEYSTORE_FILE="${RUNNER_TEMP}/release.keystore"
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
+          echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Stage release assets
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && -n "${{ inputs.tag }}" ]]; then
-            TAG="${{ inputs.tag }}"
-          fi
-          VERSION="${TAG#android-v}"
-          if [[ "$VERSION" == "$TAG" ]]; then
-            VERSION="0.1.0"
-          fi
           mkdir -p release-assets
-          cp android/app/build/outputs/apk/release/app-release.apk "release-assets/BreakBuddy-${VERSION}-android.apk"
-          (cd release-assets && sha256sum "BreakBuddy-${VERSION}-android.apk" > SHA256SUMS.txt)
+          cp android/app/build/outputs/apk/release/app-release.apk "release-assets/BreakBuddy-${ANDROID_VERSION_NAME}-android.apk"
+          (cd release-assets && sha256sum "BreakBuddy-${ANDROID_VERSION_NAME}-android.apk" > SHA256SUMS.txt)
           ls -lh release-assets
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          name: "BreakBuddy Android (${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }})"
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: "BreakBuddy Android (${{ env.RELEASE_TAG }})"
           body: |
             ## BreakBuddy Android Native
 

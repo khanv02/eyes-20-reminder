@@ -50,6 +50,7 @@ import com.breakbuddy.android.data.Settings
 import com.breakbuddy.android.engine.EngineSnapshot
 import com.breakbuddy.android.engine.EngineState
 import com.breakbuddy.android.notify.LocaleHelper
+import com.breakbuddy.android.notify.NotificationHelper
 
 @Composable
 fun MainScreen(
@@ -178,14 +179,7 @@ private fun HeroStatusCard(
     onTestNotification: () -> Unit,
 ) {
     val clock = LocaleHelper.formatMmSs(snapshot.remainingSec)
-    val statusLabel = when (snapshot.state) {
-        EngineState.REMINDING -> loc.getString(R.string.status_reminding)
-        EngineState.PAUSED_MANUAL -> loc.getString(R.string.status_paused)
-        EngineState.PAUSED_SCREEN_OFF -> loc.getString(R.string.status_paused_screen_off)
-        EngineState.OUTSIDE_WORK_HOURS -> loc.getString(R.string.status_outside_hours)
-        EngineState.SNOOZED -> loc.getString(R.string.status_snoozed, clock)
-        EngineState.WORKING -> loc.getString(R.string.status_working, clock)
-    }
+    val statusLabel = NotificationHelper.statusText(loc, snapshot, showSeconds = true)
 
     var pauseMenuOpen by remember { mutableStateOf(false) }
 
@@ -283,7 +277,7 @@ private fun HeroStatusCard(
                             onClick = { pauseMenuOpen = true },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(loc.getString(R.string.action_pause_30))
+                            Text(loc.getString(R.string.action_pause))
                         }
                         DropdownMenu(
                             expanded = pauseMenuOpen,

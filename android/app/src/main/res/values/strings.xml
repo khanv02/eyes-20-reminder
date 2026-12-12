@@ -4,16 +4,21 @@
     <!-- Notification channels -->
     <string name="channel_status_name">Timer status</string>
     <string name="channel_status_desc">Ongoing silent countdown while your screen is on</string>
-    <string name="channel_remind_name">Eye break reminders</string>
+    <string name="channel_remind_sound_vibe">Eye break reminders (Sound &amp; vibration)</string>
+    <string name="channel_remind_sound">Eye break reminders (Sound only)</string>
+    <string name="channel_remind_vibe">Eye break reminders (Vibration only)</string>
+    <string name="channel_remind_silent">Eye break reminders (Silent)</string>
     <string name="channel_remind_desc">Pop Cat break reminders every 20 minutes</string>
 
     <!-- Status notification & states -->
     <string name="status_working">Break in %1$s</string>
+    <string name="status_working_min">Break in %1$d min</string>
     <string name="status_paused">Paused</string>
     <string name="status_paused_screen_off">Paused while screen is off</string>
     <string name="status_outside_hours">Outside work hours</string>
     <string name="status_reminding">Time for a break!</string>
     <string name="status_snoozed">Snoozed · %1$s</string>
+    <string name="status_snoozed_min">Snoozed · %1$d min</string>
 
     <!-- Reminder notification -->
     <string name="remind_title">You\'ve been on your phone for %1$d minutes</string>
@@ -25,6 +30,7 @@
     <string name="tip_shoulders">Drop and roll your shoulders</string>
 
     <!-- Quick controls -->
+    <string name="action_pause">Pause ▾</string>
     <string name="action_pause_30">Pause 30m</string>
     <string name="action_pause_60">Pause 1h</string>
     <string name="action_pause_tomorrow">Until tomorrow</string>

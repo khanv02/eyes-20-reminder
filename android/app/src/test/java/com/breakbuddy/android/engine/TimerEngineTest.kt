@@ -155,4 +155,58 @@ class TimerEngineTest {
         assertEquals(EngineState.OUTSIDE_WORK_HOURS, engine.snapshot(now).state)
         assertEquals(0L, engine.snapshot(now).activeSec)
     }
+
+    @Test
+    fun subSecondJitterDoesNotCauseTimerDrift() {
+        var now = 1_000L
+        val engine = TimerEngine(EngineConfig(workSec = 5L, naturalBreakSec = 300L), initialElapsedMs = now)
+
+        repeat(3) {
+            now += 1_250L
+            assertTrue(engine.onTick(now, isUnlocked = true, insideWorkHours = true).isEmpty())
+        }
+        now += 1_250L // 4 * 1250ms = 5000ms total
+        val effects = engine.onTick(now, isUnlocked = true, insideWorkHours = true)
+        assertEquals(listOf(EngineEffect.ShowReminder("lookAway")), effects)
+        assertEquals(EngineState.REMINDING, engine.snapshot(now).state)
+    }
+
+    @Test
+    fun shortScreenOffPausesSnoozeAndNudgeTimers() {
+        var now = 0L
+        val engine = TimerEngine(
+            EngineConfig(workSec = 2L, naturalBreakSec = 300L, snoozeEnabled = true, snoozeSec = 60L),
+            initialElapsedMs = now,
+        )
+
+        now += 1_000L; engine.onTick(now, true, true)
+        now += 1_000L; engine.onTick(now, true, true)
+        assertEquals(EngineState.REMINDING, engine.snapshot(now).state)
+
+        // Snooze for 60s, then lock phone for 59s (< 300s natural break)
+        engine.snooze(now)
+        now += 1_000L
+        engine.onScreenOff(now)
+        now += 59_000L
+        assertTrue(engine.onTick(now, true, true).isEmpty())
+        assertEquals(EngineState.SNOOZED, engine.snapshot(now).state)
+
+        // Still needs the remaining ~59s of screen-on snooze time
+        now += 58_000L
+        assertTrue(engine.onTick(now, true, true).isEmpty())
+        now += 1_000L
+        assertEquals(listOf(EngineEffect.ShowReminder("lookAway")), engine.onTick(now, true, true))
+        assertEquals(EngineState.REMINDING, engine.snapshot(now).state)
+
+        // Lock during REMINDING for 120s (< 300s natural break): nudge must not fire on unlock
+        now += 1_000L
+        engine.onScreenOff(now)
+        now += 120_000L
+        assertTrue(engine.onTick(now, true, true).isEmpty())
+
+        now += 118_000L
+        assertTrue(engine.onTick(now, true, true).isEmpty())
+        now += 1_000L
+        assertEquals(listOf(EngineEffect.Nudge("lookAway")), engine.onTick(now, true, true))
+    }
 }

@@ -32,6 +32,7 @@ pub struct AppState {
     session: Mutex<Option<i64>>,
     reminder: Mutex<Option<Reminder>>,
     tray_state: Mutex<&'static str>,
+    tray_tooltip: Mutex<String>,
     tip: AtomicUsize,
     /// Local calendar day the stats window was last told about.
     last_day: Mutex<String>,
@@ -259,7 +260,19 @@ fn update_tray(app: &AppHandle, state: &AppState, snapshot: &Snapshot, settings:
     }
 
     let text = status_text(snapshot, &settings.language);
-    tray::set_tooltip(app, &format!("BreakBuddy — {text}"));
+    let tooltip = format!("BreakBuddy — {text}");
+    let tooltip_changed = {
+        let mut last = lock(&state.tray_tooltip);
+        if *last != tooltip {
+            *last = tooltip.clone();
+            true
+        } else {
+            false
+        }
+    };
+    if tooltip_changed {
+        tray::set_tooltip(app, &tooltip);
+    }
 }
 
 fn mmss(secs: u64) -> String {
@@ -541,6 +554,7 @@ pub fn run() {
                 session: Mutex::new(None),
                 reminder: Mutex::new(None),
                 tray_state: Mutex::new("working"),
+                tray_tooltip: Mutex::new(String::new()),
                 tip: AtomicUsize::new(0),
                 last_day: Mutex::new(today.clone()),
                 pending_usage: Mutex::new((today, 0)),
