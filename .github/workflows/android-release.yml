@@ -1,0 +1,79 @@
+name: Android Release
+
+on:
+  push:
+    tags:
+      - "android-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. android-v0.1.0)"
+        required: false
+        default: "android-v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Gradle wrapper
+        run: |
+          sed -i 's/\r$//' android/gradlew
+          chmod +x android/gradlew
+
+      - name: Run unit tests and build release APK
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+
+      - name: Stage release assets
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          VERSION="${TAG#android-v}"
+          if [[ "$VERSION" == "$TAG" ]]; then
+            VERSION="0.1.0"
+          fi
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/release/app-release.apk "release-assets/BreakBuddy-${VERSION}-android.apk"
+          (cd release-assets && sha256sum "BreakBuddy-${VERSION}-android.apk" > SHA256SUMS.txt)
+          ls -lh release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: "BreakBuddy Android (${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }})"
+          body: |
+            ## BreakBuddy Android Native
+
+            Lightweight offline 20-20-20 eye-break reminder with pixel **Pop Cat** notifications (`Android 8.0+`, zero overlay/network permissions).
+
+            ### Highlights
+            - Standard heads-up notification with crisp pixel Pop Cat icon, **Done ✓** and **+5 min** actions
+            - Counts unlocked screen-on time only; pauses immediately when screen turns off (`0%` off-screen CPU) and resets after a natural break
+            - Bilingual **English / Tiếng Việt** + **Light / Dark / System** theme
+
+            ### Install
+            1. Download `BreakBuddy-*-android.apk` below on your Android phone.
+            2. Open the `.apk` and allow installing from your browser/file manager if prompted.
+            3. Open **BreakBuddy** once and allow **Notifications** on Android 13+.
+          files: |
+            release-assets/*.apk
+            release-assets/SHA256SUMS.txt

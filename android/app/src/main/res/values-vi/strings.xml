@@ -1,0 +1,70 @@
+<resources>
+    <string name="app_name">BreakBuddy</string>
+
+    <!-- Notification channels -->
+    <string name="channel_status_name">Trạng thái bộ đếm</string>
+    <string name="channel_status_desc">Thông báo im lặng hiển thị thời gian còn lại khi màn hình bật</string>
+    <string name="channel_remind_name">Nhắc nghỉ mắt</string>
+    <string name="channel_remind_desc">Thông báo Pop Cat nhắc nghỉ mắt mỗi 20 phút</string>
+
+    <!-- Status notification & states -->
+    <string name="status_working">Nghỉ sau %1$s</string>
+    <string name="status_paused">Đang tạm dừng</string>
+    <string name="status_paused_screen_off">Tạm dừng khi tắt màn hình</string>
+    <string name="status_outside_hours">Ngoài giờ làm việc</string>
+    <string name="status_reminding">Đến giờ nghỉ mắt!</string>
+    <string name="status_snoozed">Nhắc lại · %1$s</string>
+
+    <!-- Reminder notification -->
+    <string name="remind_title">Bạn đã dùng điện thoại %1$d phút rồi</string>
+    <string name="remind_done">Đã nghỉ ✓</string>
+    <string name="remind_snooze">+%1$d phút</string>
+    <string name="tip_look_away">Nhìn ra xa 6 m trong 20 giây</string>
+    <string name="tip_stretch">Đứng lên vươn vai một chút nhé</string>
+    <string name="tip_water">Uống một ngụm nước và chớp mắt chậm</string>
+    <string name="tip_shoulders">Thả lỏng và xoay vai vài vòng</string>
+
+    <!-- Quick controls -->
+    <string name="action_pause_30">Tạm dừng 30p</string>
+    <string name="action_pause_60">Tạm dừng 1h</string>
+    <string name="action_pause_tomorrow">Đến mai</string>
+    <string name="action_resume">Tiếp tục</string>
+    <string name="action_test_notify">Thử thông báo Pop Cat</string>
+
+    <!-- Permission & reliability banners -->
+    <string name="perm_notify_title">Cấp quyền thông báo</string>
+    <string name="perm_notify_body">BreakBuddy cần quyền thông báo để hiện nhắc nghỉ Pop Cat và bộ đếm.</string>
+    <string name="perm_notify_grant">Cho phép</string>
+    <string name="perm_notify_settings">Mở cài đặt</string>
+
+    <!-- Settings -->
+    <string name="settings_reminders">Nhắc nhở</string>
+    <string name="settings_work_minutes">Nhắc sau</string>
+    <string name="settings_natural_break">Tắt màn hình đặt lại</string>
+    <string name="settings_snooze">Cho phép nhắc lại</string>
+    <string name="settings_snooze_minutes">Thời gian nhắc lại</string>
+    <string name="settings_sound">Âm thanh</string>
+    <string name="settings_vibration">Rung</string>
+    <string name="unit_min">%1$d phút</string>
+    <string name="unit_sec">%1$d giây</string>
+
+    <string name="settings_schedule">Lịch trình &amp; Khởi động</string>
+    <string name="settings_autostart">Tự chạy khi bật máy</string>
+    <string name="settings_work_hours">Chỉ nhắc trong giờ làm việc</string>
+    <string name="settings_start">Bắt đầu</string>
+    <string name="settings_end">Kết thúc</string>
+
+    <string name="settings_appearance">Giao diện &amp; Ổn định nền</string>
+    <string name="settings_theme">Chủ đề</string>
+    <string name="theme_system">Hệ thống</string>
+    <string name="theme_light">Sáng</string>
+    <string name="theme_dark">Tối</string>
+    <string name="settings_language">Ngôn ngữ</string>
+    <string name="lang_system">Hệ thống</string>
+    <string name="lang_en">English</string>
+    <string name="lang_vi">Tiếng Việt</string>
+    <string name="settings_battery_title">Giữ chạy nền ổn định</string>
+    <string name="settings_battery_desc">Tắt giới hạn pin nếu hãng máy (Xiaomi/Oppo/Samsung) chặn thông báo</string>
+    <string name="settings_battery_open">Cài đặt pin</string>
+    <string name="settings_instant">Thay đổi áp dụng ngay. 100% ngoại tuyến.</string>
+</resources>

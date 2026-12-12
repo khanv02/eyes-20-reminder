@@ -37,3 +37,6 @@ android/.gradle/
 android/build/
 android/app/build/
 android/.idea/
+android/*.keystore
+android/*.jks
+android/keystore.properties

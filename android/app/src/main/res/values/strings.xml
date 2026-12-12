@@ -1,0 +1,70 @@
+<resources>
+    <string name="app_name">BreakBuddy</string>
+
+    <!-- Notification channels -->
+    <string name="channel_status_name">Timer status</string>
+    <string name="channel_status_desc">Ongoing silent countdown while your screen is on</string>
+    <string name="channel_remind_name">Eye break reminders</string>
+    <string name="channel_remind_desc">Pop Cat break reminders every 20 minutes</string>
+
+    <!-- Status notification & states -->
+    <string name="status_working">Break in %1$s</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_paused_screen_off">Paused while screen is off</string>
+    <string name="status_outside_hours">Outside work hours</string>
+    <string name="status_reminding">Time for a break!</string>
+    <string name="status_snoozed">Snoozed · %1$s</string>
+
+    <!-- Reminder notification -->
+    <string name="remind_title">You\'ve been on your phone for %1$d minutes</string>
+    <string name="remind_done">Done ✓</string>
+    <string name="remind_snooze">+%1$d min</string>
+    <string name="tip_look_away">Look 20 ft (6 m) away for 20 seconds</string>
+    <string name="tip_stretch">Stand up and stretch for a moment</string>
+    <string name="tip_water">Have a sip of water and blink slowly</string>
+    <string name="tip_shoulders">Drop and roll your shoulders</string>
+
+    <!-- Quick controls -->
+    <string name="action_pause_30">Pause 30m</string>
+    <string name="action_pause_60">Pause 1h</string>
+    <string name="action_pause_tomorrow">Until tomorrow</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_test_notify">Test Pop Cat notification</string>
+
+    <!-- Permission & reliability banners -->
+    <string name="perm_notify_title">Allow notifications</string>
+    <string name="perm_notify_body">BreakBuddy needs notification permission to show the Pop Cat break alert and timer status.</string>
+    <string name="perm_notify_grant">Allow</string>
+    <string name="perm_notify_settings">Open settings</string>
+
+    <!-- Settings -->
+    <string name="settings_reminders">Reminders</string>
+    <string name="settings_work_minutes">Remind every</string>
+    <string name="settings_natural_break">Screen-off reset</string>
+    <string name="settings_snooze">Allow snooze</string>
+    <string name="settings_snooze_minutes">Snooze length</string>
+    <string name="settings_sound">Sound</string>
+    <string name="settings_vibration">Vibration</string>
+    <string name="unit_min">%1$d min</string>
+    <string name="unit_sec">%1$d s</string>
+
+    <string name="settings_schedule">Schedule &amp; Startup</string>
+    <string name="settings_autostart">Start after device reboot</string>
+    <string name="settings_work_hours">Only remind during work hours</string>
+    <string name="settings_start">Start</string>
+    <string name="settings_end">End</string>
+
+    <string name="settings_appearance">Appearance &amp; Reliability</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_language">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_en">English</string>
+    <string name="lang_vi">Tiếng Việt</string>
+    <string name="settings_battery_title">Keep running in background</string>
+    <string name="settings_battery_desc">Disable battery restriction if your phone stops reminders</string>
+    <string name="settings_battery_open">Battery settings</string>
+    <string name="settings_instant">Changes apply immediately. 100% offline.</string>
+</resources>
