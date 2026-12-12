@@ -213,6 +213,30 @@ fn complete_session(state: &AppState) {
     }
 }
 
+fn status_text(snapshot: &Snapshot, language: &str) -> String {
+    let vi = language == "vi";
+    let clock = mmss(snapshot.remaining_sec);
+    if !snapshot.popup && snapshot.outside_work_hours && snapshot.state != "paused" {
+        if vi { "Ngoài giờ làm việc".to_string() } else { "Outside work hours".to_string() }
+    } else {
+        match snapshot.state {
+            "reminding" | "breakPrompt" | "resumePrompt" => {
+                if vi { "Đến giờ nghỉ ✨" } else { "Time for a break ✨" }.to_string()
+            }
+            "snoozed" => {
+                if vi { format!("Nhắc lại sau {clock}") } else { format!("Reminding again in {clock}") }
+            }
+            "break" => {
+                if vi { format!("Đang nghỉ {clock}") } else { format!("On a break {clock}") }
+            }
+            "paused" => if vi { "Đang tạm dừng".to_string() } else { "Paused".to_string() },
+            _ => {
+                if vi { format!("Nghỉ sau {clock}") } else { format!("Break in {clock}") }
+            }
+        }
+    }
+}
+
 fn update_tray(app: &AppHandle, state: &AppState, snapshot: &Snapshot, settings: &Settings) {
     let icon = if snapshot.popup {
         "reminding"
@@ -234,27 +258,7 @@ fn update_tray(app: &AppHandle, state: &AppState, snapshot: &Snapshot, settings:
         tray::set_state(app, icon);
     }
 
-    let vi = settings.language == "vi";
-    let clock = mmss(snapshot.remaining_sec);
-    let text = if !snapshot.popup && snapshot.outside_work_hours && snapshot.state != "paused" {
-        if vi { "Ngoài giờ làm việc".to_string() } else { "Outside work hours".to_string() }
-    } else {
-        match snapshot.state {
-            "reminding" | "breakPrompt" | "resumePrompt" => {
-                if vi { "Đến giờ nghỉ ✨" } else { "Time for a break ✨" }.to_string()
-            }
-            "snoozed" => {
-                if vi { format!("Nhắc lại sau {clock}") } else { format!("Reminding again in {clock}") }
-            }
-            "break" => {
-                if vi { format!("Đang nghỉ {clock}") } else { format!("On a break {clock}") }
-            }
-            "paused" => if vi { "Đang tạm dừng".to_string() } else { "Paused".to_string() },
-            _ => {
-                if vi { format!("Nghỉ sau {clock}") } else { format!("Break in {clock}") }
-            }
-        }
-    };
+    let text = status_text(snapshot, &settings.language);
     tray::set_tooltip(app, &format!("BreakBuddy — {text}"));
 }
 
@@ -293,6 +297,26 @@ pub fn resume(app: &AppHandle) {
 pub fn quit_app(app: &AppHandle) {
     flush_usage(&app.state::<AppState>());
     app.exit(0);
+}
+
+fn patch_companion_setting(app: &AppHandle, update: impl FnOnce(&mut Settings)) {
+    let state = app.state::<AppState>();
+    let next = {
+        let mut settings = lock(&state.settings);
+        update(&mut settings);
+        settings.save(&state.dir);
+        settings.clone()
+    };
+    let _ = app.emit("settings:changed", &next);
+    refresh_ui(app);
+}
+
+pub fn reset_pet_position(app: &AppHandle) {
+    patch_companion_setting(app, |s| s.pet_anchor = None);
+}
+
+pub fn hide_companion(app: &AppHandle) {
+    patch_companion_setting(app, |s| s.companion = "off".into());
 }
 
 fn until_tomorrow() -> Duration {
@@ -397,6 +421,29 @@ async fn pet_cat(app: AppHandle) {
 }
 
 #[tauri::command]
+async fn open_pet_menu(app: AppHandle, state: State<'_, AppState>) -> Result<(), ()> {
+    windows::pause_walk(&app);
+    let settings = lock(&state.settings).clone();
+    let snapshot = lock(&state.engine).snapshot();
+    let status = status_text(&snapshot, &settings.language);
+    let paused = snapshot.state == "paused";
+    let Some(win) = app.get_webview_window(windows::POPUP_LABEL) else {
+        return Ok(());
+    };
+    if let Ok(menu) = tray::pet_context_menu(
+        &app,
+        &settings.language,
+        &status,
+        snapshot.popup,
+        paused,
+        settings.pet_anchor.is_some(),
+    ) {
+        let _ = win.popup_menu(&menu);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn drag_pet(app: AppHandle, dx: f64, dy: f64, start: bool) {
     windows::drag_pet(&app, dx, dy, start);
 }
@@ -417,6 +464,11 @@ async fn end_drag_pet(app: AppHandle, state: State<'_, AppState>) -> Result<Sett
 }
 
 fn apply_autostart(app: &AppHandle, enabled: bool) {
+    // Dev/debug binaries load from Vite's devUrl (localhost:1420); registering them for
+    // OS autostart launches a broken offline window at login and overwrites release installs.
+    if tauri::is_dev() || cfg!(debug_assertions) {
+        return;
+    }
     use tauri_plugin_autostart::ManagerExt;
     let manager = app.autolaunch();
     let result = if enabled { manager.enable() } else { manager.disable() };
@@ -458,9 +510,15 @@ pub fn run() {
             open_settings,
             open_stats,
             pet_cat,
+            open_pet_menu,
             drag_pet,
             end_drag_pet
         ])
+        .on_menu_event(|app, event| {
+            if let Some(id) = event.id().as_ref().strip_prefix("pet:") {
+                tray::handle_menu_event(app, id);
+            }
+        })
         .setup(|app| {
             use tauri_plugin_global_shortcut::GlobalShortcutExt;
 

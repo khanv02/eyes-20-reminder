@@ -29,4 +29,11 @@ dist-ssr
 # Build output and local Perch config
 installers/
 .perch/
-docs/arts/
+docs/
+
+# Android local config and build outputs
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/

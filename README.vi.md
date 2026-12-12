@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.png" alt="BreakBuddy — cứ 20 phút, nhìn xa 6 m trong 20 giây" width="100%">
+<img src=".github/banner.png" alt="BreakBuddy — cứ 20 phút, nhìn xa 6 m trong 20 giây" width="100%">
 
 **Chú mèo pixel nhỏ trên màn hình, giúp bạn giữ gìn đôi mắt.**
 
@@ -26,7 +26,7 @@ Windows 10/11 · macOS 12+ · Tauri 2 · Rust · React · v0.1.0
 
 ---
 
-**Mục lục:** [Vì sao 20-20-20](#vì-sao-20-20-20) · [Tính năng](#tính-năng) · [Cài đặt](#tải-và-cài-đặt) · [Tự build](#tự-build-từ-mã-nguồn) · [Cách hoạt động](#cách-hoạt-động) · [Tuỳ chọn](#tuỳ-chọn) · [Quyền riêng tư](#dữ-liệu-và-quyền-riêng-tư) · [Xử lý sự cố](#xử-lý-sự-cố)
+**Mục lục:** [Vì sao 20-20-20](#vì-sao-20-20-20) · [Tính năng](#tính-năng) · [Cài đặt](#tải-và-cài-đặt) · [Khởi động cùng máy](#khởi-động-cùng-máy-tính) · [Tự build](#tự-build-từ-mã-nguồn) · [Cách hoạt động](#cách-hoạt-động) · [Tuỳ chọn](#tuỳ-chọn) · [Quyền riêng tư](#dữ-liệu-và-quyền-riêng-tư) · [Xử lý sự cố](#xử-lý-sự-cố)
 
 ### Ứng dụng này là gì
 
@@ -108,19 +108,25 @@ Nguồn đầy đủ: [Tài liệu tham khảo](#tài-liệu-tham-khảo).
 
 Tải bộ cài phù hợp từ [Releases](https://github.com/khanv02/eyes-20-reminder/releases):
 
-| Nền tảng | Tệp | Cài vào |
+| Nền tảng | Tệp | Cài vào / Nơi chạy |
 |---|---|---|
+| Windows 10/11 | `BreakBuddy.exe` (độc lập) | Bản chạy trực tiếp — để ở một thư mục cố định và mở thẳng |
 | Windows 10/11 | `BreakBuddy_0.1.0_x64-setup.exe` (NSIS) | `%LOCALAPPDATA%\BreakBuddy` |
 | Windows 10/11 | `BreakBuddy_0.1.0_x64_en-US.msi` | Program Files |
 | macOS 12+ | `.dmg` | `/Applications` |
+| Android 8.0+ | `BreakBuddy-0.1.0-android.apk` | Cài trực tiếp APK (thông báo Pop Cat chuẩn, không xin quyền vẽ đè hay mạng) |
 
 App khởi động trong khay, không mở cửa sổ nào. Mở **Cài đặt** từ menu khay để chọn chu kỳ
 nhắc, góc hiển thị, ngôn ngữ và giao diện.
 
-**Khởi động cùng máy.** Mặc định bật. App ghi một mục cho người dùng hiện tại trong
-`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (Windows) hoặc LaunchAgent (macOS),
-trỏ tới tệp thực thi đã cài. Tắt trong Cài đặt → Chung để xoá mục này. Nếu bạn di chuyển
-hoặc cài lại app, hãy mở app một lần từ vị trí mới để mục khởi động được ghi lại.
+### Khởi động cùng máy tính
+
+1. **Bật trong ứng dụng (khuyên dùng):** Bấm icon BreakBuddy dưới khay hệ thống → **Cài đặt → Chung → Khởi động cùng máy** (mặc định bật). Ứng dụng sẽ tự đăng ký vào `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (Windows) hoặc LaunchAgent (macOS), trỏ tới file bản release.
+   - Lưu ý: Bản dev/debug (`npm run tauri dev`) chủ động bỏ qua bước đăng ký khởi động cùng máy để không ghi đè mục Startup của bản release hay bật lên bị lỗi khi không chạy Vite.
+2. **Khi dùng bản `BreakBuddy.exe` độc lập hoặc đổi thư mục:** Đặt file `BreakBuddy.exe` ở một thư mục cố định (tránh thư mục tạm) rồi mở chạy 1 lần từ vị trí đó để ứng dụng tự cập nhật đường dẫn khởi động mới.
+3. **Kiểm tra hoặc bật thủ công trên Windows:**
+   - Mở **Task Manager** (`Ctrl+Shift+Esc`) → tab **Startup apps**, kiểm tra mục **BreakBuddy** đang ở trạng thái **Enabled**.
+   - Cách dự phòng thủ công: nhấn `Win + R` → gõ `shell:startup` → Enter, rồi tạo Shortcut của `BreakBuddy.exe` dán vào thư mục vừa mở.
 
 ### Tự build từ mã nguồn
 
@@ -150,6 +156,14 @@ npm run tauri build
 ```bash
 cd src-tauri && cargo test   # máy trạng thái engine, gộp cài đặt, thống kê
 npm run build                # tsc + vite build bản production
+```
+
+**Android Native (`android/`)** — xem [BreakBuddy_Android_SPEC.md](BreakBuddy_Android_SPEC.md) (cần JDK 17/21 và Android SDK 35):
+
+```bash
+cd android
+./gradlew :app:testDebugUnitTest :app:assembleRelease
+# File APK xuất ra: android/app/build/outputs/apk/release/app-release.apk
 ```
 
 ### Cách hoạt động
@@ -187,7 +201,7 @@ nên chỉ có một nguồn sự thật cho những gì hiển thị trên màn
 | Rust → UI | `stats:changed` | — (cửa sổ thống kê tải lại) |
 | UI → Rust | `complete_break` (hành động chính: bắt đầu nghỉ khi được nhắc, ngược lại là Đã nghỉ), `snooze`, `pause`, `resume_timer` | xem đặc tả §6 |
 | UI → Rust | `get_settings`, `update_settings`, `get_stats`, `get_snapshot`, `get_reminder` | — |
-| UI → Rust | `open_settings`, `open_stats`, `pet_cat`, `drag_pet`, `end_drag_pet` | — |
+| UI → Rust | `open_settings`, `open_stats`, `pet_cat`, `open_pet_menu`, `drag_pet`, `end_drag_pet` | — |
 
 #### Phím tắt
 
@@ -272,9 +286,9 @@ gộp với giá trị mặc định, nên tệp cũ hoặc sửa tay vẫn dùn
 │  ├─ capabilities/            quyền Tauri tối thiểu cho ba cửa sổ
 │  └─ tauri.conf.json          không mở cửa sổ khi khởi động; cửa sổ tạo khi cần
 ├─ public/
-│  ├─ mascots/                 12 sprite mèo mướp SVG 32×32 có thể thay thế
+│  ├─ mascots/                 16 sprite mèo mướp SVG 32×32 có thể thay thế
 │  └─ chime.wav                tiếng chuông hai nốt nhẹ
-├─ docs/banner.png             banner ở đầu tệp này
+├─ .github/banner.png          banner ở đầu tệp này
 ├─ installers/                 bộ cài Windows đóng gói sẵn (NSIS + MSI)
 ├─ README.md                   English
 ├─ README.vi.md                Tiếng Việt (tệp này)

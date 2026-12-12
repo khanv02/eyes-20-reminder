@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.png" alt="BreakBuddy — every 20 minutes, look 20 feet away for 20 seconds" width="100%">
+<img src=".github/banner.png" alt="BreakBuddy — every 20 minutes, look 20 feet away for 20 seconds" width="100%">
 
 **A quiet desktop pixel cat that protects your eyes.**
 
@@ -26,7 +26,7 @@ Windows 10/11 · macOS 12+ · Tauri 2 · Rust · React · v0.1.0
 
 ---
 
-**Jump to:** [Why 20-20-20](#why-20-20-20) · [Features](#features) · [Install](#install) · [Build](#build-from-source) · [How it works](#how-it-works) · [Settings](#settings) · [Privacy](#data-and-privacy) · [Troubleshooting](#troubleshooting)
+**Jump to:** [Why 20-20-20](#why-20-20-20) · [Features](#features) · [Install](#install) · [Start at login](#start-at-login) · [Build](#build-from-source) · [How it works](#how-it-works) · [Settings](#settings) · [Privacy](#data-and-privacy) · [Troubleshooting](#troubleshooting)
 
 ### What it is
 
@@ -111,20 +111,25 @@ Full citations: [References](#references).
 Grab the installer for your platform from
 [Releases](https://github.com/khanv02/eyes-20-reminder/releases):
 
-| Platform | File | Installs to |
+| Platform | File | Installs to / Runs from |
 |---|---|---|
+| Windows 10/11 | `BreakBuddy.exe` (standalone) | Portable — keep in any permanent folder and run directly |
 | Windows 10/11 | `BreakBuddy_0.1.0_x64-setup.exe` (NSIS) | `%LOCALAPPDATA%\BreakBuddy` |
 | Windows 10/11 | `BreakBuddy_0.1.0_x64_en-US.msi` | Program Files |
 | macOS 12+ | `.dmg` | `/Applications` |
+| Android 8.0+ | `BreakBuddy-0.1.0-android.apk` | Sideload APK (standard Pop Cat notifications, zero overlay/network permissions) |
 
 The app starts in the tray with no window. Open **Settings** from the tray menu to pick
 your reminder interval, corner, language and theme.
 
-**Autostart.** On by default. It registers a per-user entry under
-`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (Windows) or a LaunchAgent (macOS)
-pointing at the installed executable. Toggle it off in Settings → General to remove the
-entry. If you move or reinstall the app, open it once from the new location so the entry
-is rewritten.
+### Start at login
+
+1. **In-app setting (recommended):** Click the BreakBuddy tray icon → **Settings → General → Launch at login** (enabled by default). BreakBuddy automatically registers a per-user startup entry in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (Windows) or a LaunchAgent (macOS) pointing to the release executable.
+   - Note: Dev/debug builds (`npm run tauri dev`) intentionally skip OS autostart registration so they never overwrite your release startup entry or open offline without Vite.
+2. **Using standalone `BreakBuddy.exe` or moving folders:** Keep `BreakBuddy.exe` in a permanent folder (not `Temp`) and launch it once from that location — its startup entry automatically updates to the new path.
+3. **Verify or enable manually on Windows:**
+   - Open **Task Manager** (`Ctrl+Shift+Esc`) → **Startup apps**, and confirm **BreakBuddy** is **Enabled**.
+   - Manual fallback: press `Win+R`, enter `shell:startup`, and place a shortcut to `BreakBuddy.exe` inside that folder.
 
 ### Build from source
 
@@ -154,6 +159,14 @@ npm run tauri build
 ```bash
 cd src-tauri && cargo test   # engine state machine, settings merge, stats
 npm run build                # tsc + vite production build
+```
+
+**Android Native (`android/`)** — see [BreakBuddy_Android_SPEC.md](BreakBuddy_Android_SPEC.md) (requires JDK 17/21 and Android SDK 35):
+
+```bash
+cd android
+./gradlew :app:testDebugUnitTest :app:assembleRelease
+# APK output: android/app/build/outputs/apk/release/app-release.apk
 ```
 
 ### How it works
@@ -192,7 +205,7 @@ should be on screen.
 | Rust → UI | `stats:changed` | — (stats window reloads) |
 | UI → Rust | `complete_break` (primary: starts the break when prompted, otherwise Done), `snooze`, `pause`, `resume_timer` | see spec §6 |
 | UI → Rust | `get_settings`, `update_settings`, `get_stats`, `get_snapshot`, `get_reminder` | — |
-| UI → Rust | `open_settings`, `open_stats`, `pet_cat`, `drag_pet`, `end_drag_pet` | — |
+| UI → Rust | `open_settings`, `open_stats`, `pet_cat`, `open_pet_menu`, `drag_pet`, `end_drag_pet` | — |
 
 #### Keyboard shortcut
 
@@ -277,9 +290,9 @@ are merged with defaults, so an older or hand-edited file keeps working.
 │  ├─ capabilities/            minimal Tauri permissions for the three windows
 │  └─ tauri.conf.json          no startup window; windows are created on demand
 ├─ public/
-│  ├─ mascots/                 12 customisable 32×32 ginger tabby SVG sprites
+│  ├─ mascots/                 16 customisable 32×32 ginger tabby SVG sprites
 │  └─ chime.wav                soft two-tone chime
-├─ docs/banner.png             the banner at the top of this file
+├─ .github/banner.png          the banner at the top of this file
 ├─ installers/                 prebuilt Windows installers (NSIS + MSI)
 ├─ README.md                   English (this file)
 ├─ README.vi.md                Tiếng Việt

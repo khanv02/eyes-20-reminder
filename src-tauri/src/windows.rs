@@ -342,7 +342,7 @@ fn maybe_start_walk(
 
     let app_handle = app.clone();
     let dist_logical = f64::from((target_x - cur_x).abs()) / scale;
-    let total_dur = Duration::from_secs_f64((dist_logical / 72.0).clamp(1.6, 5.5));
+    let total_dur = Duration::from_secs_f64((dist_logical / 36.0).clamp(2.5, 11.5));
     std::thread::spawn(move || {
         // Brief stand-up pause so the cat stretches before gliding horizontally.
         let stand_start = Instant::now();

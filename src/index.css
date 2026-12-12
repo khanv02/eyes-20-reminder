@@ -13,10 +13,13 @@ body,
 html.popup-window,
 html.popup-window body,
 html.popup-window #root {
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   scrollbar-width: none;
 }
 
+html.popup-window::-webkit-scrollbar,
 html.popup-window ::-webkit-scrollbar {
   display: none;
 }

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "./store";
 import Popup from "./views/Popup";
@@ -10,8 +10,11 @@ export default function App() {
   const settings = useStore((s) => s.settings);
   const init = useStore((s) => s.init);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.classList.toggle("popup-window", label === "popup");
+  }, [label]);
+
+  useEffect(() => {
     return init(label);
   }, [init, label]);
 

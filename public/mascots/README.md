@@ -4,11 +4,15 @@ BreakBuddy loads its desktop companion sprites from this folder (`32×32` Starde
 
 - `idle.svg` — sitting / resting pose facing right
 - `idle2.svg` — gentle closed-eye blink + tail twitch
-- `stand.svg` — transitional 4-leg standing pose between sitting and walking
-- `walk1.svg` — walking right, contact stride frame 1 (auto-flipped when walking left)
-- `walk2.svg` — walking right, passing stride frame 2 (+1px step lift)
-- `walk3.svg` — walking right, contact stride frame 3
-- `walk4.svg` — walking right, passing stride frame 4 (+1px step lift)
+- `stand.svg` — transitional side-profile 4-leg standing pose between sitting and walking
+- `walk1.svg` — walking right, step 1/4: far-hind leg lifts (auto-flipped when walking left)
+- `walk2.svg` — walking right, step 1/4: far-hind leg steps forward
+- `walk3.svg` — walking right, step 2/4: far-front leg lifts
+- `walk4.svg` — walking right, step 2/4: far-front leg steps forward
+- `walk5.svg` — walking right, step 3/4: near-hind leg lifts
+- `walk6.svg` — walking right, step 3/4: near-hind leg steps forward
+- `walk7.svg` — walking right, step 4/4: near-front leg lifts
+- `walk8.svg` — walking right, step 4/4: near-front leg steps forward
 - `sleep.svg` — curled up sleeping when paused, idle, or outside work hours
 - `sleep2.svg` — gentle breathing swell frame
 - `happy.svg` — joyful petted expression on the same sitting body

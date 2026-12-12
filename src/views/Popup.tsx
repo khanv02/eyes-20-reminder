@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { mmss, useStore, type Reminder } from "../store";
 import PixelFxOverlay from "./PixelFxOverlay";
 
@@ -61,7 +61,7 @@ export default function Popup() {
   const [petCount, setPetCount] = useState(0);
   const [remindCount, setRemindCount] = useState(0);
   const [walkPhase, setWalkPhase] = useState<"idle" | "standing" | "walking" | "sitting">("idle");
-  const [walkFrame, setWalkFrame] = useState<0 | 1 | 2 | 3>(0);
+  const [walkFrame, setWalkFrame] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7>(0);
   const [sleepFrame, setSleepFrame] = useState<0 | 1>(0);
   const [remindFrame, setRemindFrame] = useState<0 | 1>(0);
   const [blinking, setBlinking] = useState(false);
@@ -104,8 +104,8 @@ export default function Popup() {
       setWalkPhase("standing");
       const standId = window.setTimeout(() => setWalkPhase("walking"), 180);
       const frameId = window.setInterval(
-        () => setWalkFrame((f) => ((f + 1) % 4) as 0 | 1 | 2 | 3),
-        135
+        () => setWalkFrame((f) => ((f + 1) % 8) as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7),
+        170
       );
       return () => {
         window.clearTimeout(standId);
@@ -248,6 +248,10 @@ export default function Popup() {
 
   const done = () => invoke("complete_break");
   const snooze = () => invoke("snooze", { minutes: settings?.snoozeMinutes ?? 5 });
+  const openMenu = (e: MouseEvent) => {
+    e.preventDefault();
+    void invoke("open_pet_menu");
+  };
 
   const title =
     kind === "work"
@@ -306,7 +310,10 @@ export default function Popup() {
     <>
       <audio ref={audio} src="/chime.wav" preload="auto" />
       {!isCard ? (
-        <div className="group flex h-screen w-screen select-none flex-col items-center justify-end overflow-hidden pb-0">
+        <div
+          onContextMenu={openMenu}
+          className="group flex h-screen w-screen select-none flex-col items-center justify-end overflow-hidden pb-0"
+        >
           <div className="mb-1 flex h-8 items-end justify-center">
             {meow ? (
               <div className="pixel-bubble relative animate-[meow-pop_0.18s_ease-out] px-2.5 py-1 text-[11px] font-bold leading-none whitespace-nowrap text-slate-800 dark:text-emerald-100">
@@ -387,7 +394,10 @@ export default function Popup() {
           </button>
         </div>
       ) : (
-        <div className="flex h-screen w-screen select-none flex-col items-center justify-end overflow-hidden px-2.5 pb-0">
+        <div
+          onContextMenu={openMenu}
+          className="flex h-screen w-screen select-none flex-col items-center justify-end overflow-hidden px-2.5 pb-0"
+        >
           <div
             key={nudges}
             className={`relative w-full ${
