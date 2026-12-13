@@ -73,7 +73,7 @@ impl Default for Settings {
             theme: "system".into(),
             language: "en".into(),
             work_hours: None,
-            do_not_disturb_fullscreen: true,
+            do_not_disturb_fullscreen: false,
             companion: "roam".into(),
             pet_anchor: None,
         }
@@ -223,6 +223,7 @@ mod tests {
     #[test]
     fn patch_sets_and_resets_pet_anchor() {
         let mut s = Settings::default();
+        assert!(!s.do_not_disturb_fullscreen);
         assert_eq!(s.pet_anchor, None);
         s.apply_patch(serde_json::json!({
             "petAnchor": { "xRatio": 0.42, "bottomOffset": 48.0 }

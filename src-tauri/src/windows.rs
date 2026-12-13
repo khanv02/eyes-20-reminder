@@ -119,16 +119,21 @@ pub fn sync_companion(
     if show_card {
         let Some(win) = ensure_popup(app) else { return false };
         let visible = window_visible(&win);
-        let (stop_dir, pet_x, pet_y) = {
+        let (already_card, stop_dir, pet_x, pet_y) = {
             let mut ctrl = lock_ctrl();
             if ctrl.mode == PopupMode::Card && visible {
-                return false;
+                (true, None, None, None)
+            } else {
+                ctrl.dragging = false;
+                ctrl.drag_origin = None;
+                let stop_dir = cancel_walk(&mut ctrl);
+                (false, stop_dir, ctrl.pet_x, ctrl.pet_y)
             }
-            ctrl.dragging = false;
-            ctrl.drag_origin = None;
-            let stop_dir = cancel_walk(&mut ctrl);
-            (stop_dir, ctrl.pet_x, ctrl.pet_y)
         };
+        if already_card {
+            ensure_topmost(&win);
+            return false;
+        }
         if let Some(dir) = stop_dir {
             emit_walk(app, false, dir);
         }
@@ -211,6 +216,10 @@ pub fn sync_companion(
         return false;
     }
 
+    drop(ctrl);
+    ensure_topmost(&win);
+
+    let mut ctrl = lock_ctrl();
     if norm_companion == "roam" {
         if !can_roam {
             let stop_dir = cancel_walk(&mut ctrl);
@@ -636,15 +645,84 @@ fn window_visible(win: &WebviewWindow) -> bool {
 fn present(win: &WebviewWindow) -> bool {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+            SWP_NOSIZE, SW_SHOWNOACTIVATE,
+        };
         if let Ok(hwnd) = win.hwnd() {
             // Show without activating: the user's keyboard focus must stay put.
-            unsafe { ShowWindow(hwnd.0, SW_SHOWNOACTIVATE) };
+            unsafe {
+                ShowWindow(hwnd.0, SW_SHOWNOACTIVATE);
+                SetWindowPos(
+                    hwnd.0,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                );
+            }
             return window_visible(win);
         }
     }
     win.show().is_ok() && window_visible(win)
 }
+
+/// Keeps the popup above other topmost windows (taskbar, borderless games,
+/// overlays) without stealing focus, while yielding to open Win32 popup menus.
+#[cfg(windows)]
+fn ensure_topmost(win: &WebviewWindow) {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetWindow, GetWindowRect, IsWindowVisible, SetWindowPos, GW_HWNDPREV,
+        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    };
+    let Ok(hwnd) = win.hwnd() else { return };
+    let handle = hwnd.0;
+    let mut needs_raise = false;
+    let mut cur = handle;
+    let mut buf = [0u16; 32];
+    for _ in 0..64 {
+        // SAFETY: read-only walk of the OS window Z-order chain.
+        let prev = unsafe { GetWindow(cur, GW_HWNDPREV) };
+        if prev.is_null() {
+            break;
+        }
+        cur = prev;
+        if unsafe { IsWindowVisible(prev) } == 0 {
+            continue;
+        }
+        let len = unsafe { GetClassNameW(prev, buf.as_mut_ptr(), buf.len() as i32) };
+        if len > 0 && String::from_utf16_lossy(&buf[..len as usize]) == "#32768" {
+            // Never cover an open native right-click menu.
+            return;
+        }
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(prev, &mut rect) } != 0
+            && rect.right > rect.left
+            && rect.bottom > rect.top
+        {
+            needs_raise = true;
+        }
+    }
+    if needs_raise {
+        unsafe {
+            SetWindowPos(
+                handle,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn ensure_topmost(_win: &WebviewWindow) {}
 
 /// Borderless tool window that never takes focus (WCAG-friendly: clicks still work).
 #[cfg(windows)]

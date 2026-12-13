@@ -40,3 +40,8 @@ android/.idea/
 android/*.keystore
 android/*.jks
 android/keystore.properties
+
+# Local specs and internal agent tooling (not needed to run or build)
+.agents/
+skills-lock.json
+*SPEC.md
